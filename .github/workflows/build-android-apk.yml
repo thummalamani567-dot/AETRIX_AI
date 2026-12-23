@@ -26,6 +26,15 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Validate Gemini API key
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          if [ -z "$GEMINI_API_KEY" ]; then
+            echo "::error::GEMINI_API_KEY is not configured. Add it at Settings > Secrets and variables > Actions > Repository secrets."
+            exit 1
+          fi
+
       - name: Run Gemini CLI Android migration
         uses: google-github-actions/run-gemini-cli@v0.1.22
         with:
