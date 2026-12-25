@@ -1,0 +1,192 @@
+@import url('https://fonts.googleapis.com/css2?family=Alata&family=Instrument+Sans:wght@400;500;600;700&family=Spline+Sans+Mono:wght@400;500&display=swap');
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Alata", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-sans: "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "Spline Sans Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-sky-blue: #0A84FF;
+  --color-sky-blue-soft: #3E90FF;
+  --color-charcoal: #141416;
+
+  --color-light-surface: #FFFFFF;
+  --color-light-low: #F4F5F7;
+  --color-light-container: #EBEDF8;
+  --color-light-border: #E0E2ED;
+  --color-light-text: #181C23;
+  --color-light-muted: #5B5E67;
+
+  --color-dark-surface: #10131B;
+  --color-dark-low: #181C23;
+  --color-dark-container: #1C2027;
+  --color-dark-high: #262A32;
+  --color-dark-border: #31353D;
+  --color-dark-text: #E0E2ED;
+  --color-dark-muted: #C0C6D6;
+}
+
+/* Global viewport boundaries — Light & Dark Themes */
+html, body, #root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
+  background-color: #FFFFFF;
+  color: #181C23;
+  color-scheme: light;
+  overscroll-behavior: none;
+  font-family: "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  transition: background-color 200ms ease, color 200ms ease;
+}
+
+html.dark, html.dark body, html.dark #root {
+  background-color: #10131B;
+  color: #E0E2ED;
+  color-scheme: dark;
+}
+
+/* Aetrix Sky-Blue Atmospheric Bloom */
+.aetrix-sky-bloom {
+  background: radial-gradient(
+    ellipse 90% 65% at 50% 24%,
+    rgba(10, 132, 255, 0.22) 0%,
+    rgba(62, 144, 255, 0.09) 48%,
+    rgba(255, 255, 255, 0) 80%
+  );
+}
+
+html.dark .aetrix-sky-bloom {
+  background: radial-gradient(
+    ellipse 92% 68% at 50% 24%,
+    rgba(10, 132, 255, 0.26) 0%,
+    rgba(62, 144, 255, 0.11) 45%,
+    rgba(16, 19, 27, 0) 80%
+  );
+}
+
+.aetrix-sky-soft {
+  background: linear-gradient(
+    180deg,
+    rgba(10, 132, 255, 0.12) 0%,
+    rgba(166, 196, 253, 0.06) 48%,
+    rgba(255, 255, 255, 0) 100%
+  );
+}
+
+html.dark .aetrix-sky-soft {
+  background: linear-gradient(
+    180deg,
+    rgba(10, 132, 255, 0.16) 0%,
+    rgba(38, 71, 120, 0.07) 48%,
+    rgba(16, 19, 27, 0) 100%
+  );
+}
+
+/* Scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(24, 28, 35, 0.14);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(24, 28, 35, 0.26);
+}
+
+html.dark ::-webkit-scrollbar-thumb {
+  background: rgba(224, 226, 237, 0.16);
+}
+html.dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(224, 226, 237, 0.30);
+}
+
+/* Aetrix Flow Animations */
+@keyframes aetrix-gradient-flow {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+@keyframes aetrix-shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+@keyframes aetrix-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes slideIn {
+  from {
+    transform: translateY(-6px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.animate-aetrix-gradient {
+  background: linear-gradient(90deg, #0A84FF, #60B5FF, #005AB3, #3E90FF, #0A84FF);
+  background-size: 300% 300%;
+  animation: aetrix-gradient-flow 4.5s ease infinite;
+}
+
+.animate-aetrix-shimmer {
+  background: linear-gradient(
+    90deg,
+    rgba(235, 237, 248, 0.9) 0%,
+    rgba(10, 132, 255, 0.18) 45%,
+    rgba(166, 196, 253, 0.35) 60%,
+    rgba(235, 237, 248, 0.9) 100%
+  );
+  background-size: 200% 100%;
+  animation: aetrix-shimmer 1.9s ease-in-out infinite;
+}
+
+html.dark .animate-aetrix-shimmer {
+  background: linear-gradient(
+    90deg,
+    rgba(49, 53, 61, 0.55) 0%,
+    rgba(10, 132, 255, 0.28) 45%,
+    rgba(62, 144, 255, 0.36) 60%,
+    rgba(49, 53, 61, 0.55) 100%
+  );
+  background-size: 200% 100%;
+  animation: aetrix-shimmer 1.9s ease-in-out infinite;
+}
+
+.animate-aetrix-enter {
+  animation: aetrix-fade-in 0.38s cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.animate-slide-in {
+  animation: slideIn 0.2s cubic-bezier(0.2, 0, 0, 1) forwards;
+}
+
+/* Reduced motion compliance */
+@media (prefers-reduced-motion: reduce) {
+  .animate-aetrix-gradient,
+  .animate-aetrix-shimmer,
+  .animate-aetrix-enter,
+  .animate-slide-in {
+    animation: none;
+  }
+}
