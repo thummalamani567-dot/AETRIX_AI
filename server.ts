@@ -62,12 +62,12 @@ function getGenAI() {
  * Automatically retries generateContent calls with exponential backoff and model fallbacks
  * to handle temporary 503 (UNAVAILABLE) or 429 (RESOURCE_EXHAUSTED) spikes gracefully.
  */
-async function generateContentWithRetry(ai: any, params: { model: string; contents: any; config?: any }, maxRetries = 3) {
+async function generateContentWithRetry(ai: any, params: { model: string; contents: any; config?: any }, maxRetries = 2) {
   let attempt = 0;
   let currentModel = params.model;
 
-  // Define fallback paths for different types of models
-  const textFallbacks = ["gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-3.1-pro-preview", "gemini-flash-latest"];
+  // Define fast fallback paths for different types of models
+  const textFallbacks = ["gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-flash-latest", "gemini-3.1-pro-preview"];
   const imageFallbacks = ["gemini-3.1-flash-lite-image", "gemini-3.1-flash-image", "gemini-3-pro-image"];
 
   while (attempt <= maxRetries) {
@@ -80,28 +80,23 @@ async function generateContentWithRetry(ai: any, params: { model: string; conten
       return response;
     } catch (err: any) {
       const errMsg = err.message || "";
-      const is503OrRateLimit = errMsg.includes("503") || 
-                               errMsg.includes("UNAVAILABLE") || 
-                               errMsg.includes("RESOURCE_EXHAUSTED") ||
-                               err.status === 503 ||
-                               err.status === 429;
+      const isRetryable = errMsg.includes("503") || 
+                          errMsg.includes("UNAVAILABLE") || 
+                          errMsg.includes("RESOURCE_EXHAUSTED") ||
+                          errMsg.includes("NOT_FOUND") ||
+                          err.status === 503 ||
+                          err.status === 429 ||
+                          err.status === 404;
 
-      if (is503OrRateLimit && attempt < maxRetries) {
+      if (isRetryable && attempt < maxRetries) {
         attempt++;
-        
-        // Select appropriate fallback chain based on model type
         const isImageModel = currentModel.includes("image") || currentModel.includes("veo");
         const fallbackChain = isImageModel ? imageFallbacks : textFallbacks;
-        
         const idx = fallbackChain.indexOf(currentModel);
-        if (idx !== -1) {
-          currentModel = fallbackChain[(idx + 1) % fallbackChain.length];
-        } else {
-          currentModel = fallbackChain[0];
-        }
+        currentModel = idx !== -1 ? fallbackChain[(idx + 1) % fallbackChain.length] : fallbackChain[0];
 
-        const delay = attempt * 1200;
-        console.warn(`[Gemini API] Busy status (503/429) on ${params.model}. Retrying with ${currentModel} in ${delay}ms... Details: ${errMsg.replace(/error/gi, "err")}`);
+        const delay = attempt * 350;
+        console.warn(`[Gemini API] Fast failover on ${params.model}. Retrying with ${currentModel} in ${delay}ms...`);
         await new Promise(resolve => setTimeout(resolve, delay));
       } else {
         throw err;
@@ -119,7 +114,7 @@ app.post("/api/chat", async (req, res) => {
       return res.status(400).json({ error: "Messages array is required." });
     }
 
-    const selectedModel = model === "gemini-pro" ? "gemini-3.1-pro-preview" : "gemini-3.5-flash";
+    const selectedModel = model === "gemini-pro" ? "gemini-3.1-pro-preview" : "gemini-3.1-flash-lite";
 
     const ai = getGenAI();
     if (!ai) {

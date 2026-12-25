@@ -28,15 +28,15 @@ function getGenAI() {
 async function generateContentWithRetry(
   ai: any,
   params: { model: string; contents: any; config?: any },
-  maxRetries = 3
+  maxRetries = 2
 ) {
   let attempt = 0;
   let currentModel = params.model;
   const textFallbacks = [
-    "gemini-3.5-flash",
     "gemini-3.1-flash-lite",
-    "gemini-3.1-pro-preview",
+    "gemini-3.5-flash",
     "gemini-flash-latest",
+    "gemini-3.1-pro-preview",
   ];
 
   while (attempt <= maxRetries) {
@@ -63,7 +63,7 @@ async function generateContentWithRetry(
           idx !== -1
             ? textFallbacks[(idx + 1) % textFallbacks.length]
             : textFallbacks[0];
-        const delay = attempt * 900;
+        const delay = attempt * 350;
         await new Promise((resolve) => setTimeout(resolve, delay));
       } else {
         throw err;
@@ -95,7 +95,7 @@ export default async function handler(req: any, res: any) {
     }
 
     const selectedModel =
-      model === "gemini-pro" ? "gemini-3.1-pro-preview" : "gemini-3.5-flash";
+      model === "gemini-pro" ? "gemini-3.1-pro-preview" : "gemini-3.1-flash-lite";
 
     const ai = getGenAI();
     if (!ai) {
