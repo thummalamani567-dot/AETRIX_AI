@@ -1,9 +1,9 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback } from "react";
 import {
-  AlignLeft, SquarePen, Plus, Mic, ArrowUp, ArrowDown, X, Folder, BookOpen,
+  SquarePen, Plus, Mic, ArrowUp, ArrowDown, X, Folder, BookOpen,
   Settings, LayoutGrid, Copy, Code2, Languages, PenLine, Lightbulb,
   ThumbsUp, ThumbsDown, Volume2, MessageSquare, ChevronRight,
-  User, UserPlus, Info, LogOut, FileText, Trash2, Edit3
+  User, UserPlus, Info, LogOut, FileText, Trash2, Edit3, HelpCircle
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { AetrixCloudAvatar, AetrixCloudMark } from "./AetrixCloudAvatar";
@@ -147,6 +147,7 @@ export default function AetrixChatWorkspace({
   const [isSendPulsing, setIsSendPulsing] = useState(false);
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
   const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
+  const [isTopMoreOpen, setIsTopMoreOpen] = useState(false);
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const isLoading = activeGeneration?.status === "loading";
@@ -808,25 +809,25 @@ export default function AetrixChatWorkspace({
 
       if (line.startsWith("### ")) {
         elements.push(
-          <h3 key={i} className="text-white text-[16.5px] sm:text-[17.5px] font-semibold mt-5 mb-1.5 font-display tracking-tight">
+          <h3 key={i} className="text-white text-[16.5px] sm:text-[17.5px] font-semibold mt-5 first:mt-0 mb-1.5 font-display tracking-tight">
             {parseInline(line.substring(4))}
           </h3>
         );
       } else if (line.startsWith("## ")) {
         elements.push(
-          <h2 key={i} className="text-white text-[18.5px] sm:text-[19.5px] font-semibold mt-6 mb-2 border-b border-[#31353D]/80 pb-1.5 font-display tracking-tight">
+          <h2 key={i} className="text-white text-[18.5px] sm:text-[19.5px] font-semibold mt-6 first:mt-0 mb-2 border-b border-[#31353D]/80 pb-1.5 font-display tracking-tight">
             {parseInline(line.substring(3))}
           </h2>
         );
       } else if (line.startsWith("# ")) {
         elements.push(
-          <h1 key={i} className="text-white text-[20px] sm:text-[22px] font-semibold mt-6 mb-2 font-display tracking-tight">
+          <h1 key={i} className="text-white text-[20px] sm:text-[22px] font-semibold mt-6 first:mt-0 mb-2 font-display tracking-tight">
             {parseInline(line.substring(2))}
           </h1>
         );
       } else if (line.trim().startsWith("* ") || line.trim().startsWith("- ")) {
         elements.push(
-          <div key={i} className="flex items-start gap-2.5 my-1.5 pl-1 text-[#E8EAF2] text-[15.5px] sm:text-[16px] leading-[1.7]">
+          <div key={i} className="flex items-start gap-2.5 my-1.5 first:mt-0 pl-1 text-[#E8EAF2] text-[15.5px] sm:text-[16px] leading-[1.7]">
             <span className="text-[#0A84FF] mt-1 shrink-0 font-bold text-[15px]">•</span>
             <span className="flex-1 min-w-0">{parseInline(line.trim().substring(2))}</span>
           </div>
@@ -835,16 +836,16 @@ export default function AetrixChatWorkspace({
         const num = line.trim().match(/^\d+/)?.[0];
         const rest = line.trim().replace(/^\d+\.\s/, "");
         elements.push(
-          <div key={i} className="flex items-start gap-2.5 my-1.5 pl-1 text-[#E8EAF2] text-[15.5px] sm:text-[16px] leading-[1.7]">
+          <div key={i} className="flex items-start gap-2.5 my-1.5 first:mt-0 pl-1 text-[#E8EAF2] text-[15.5px] sm:text-[16px] leading-[1.7]">
             <span className="text-[#0A84FF] font-semibold text-[14.5px] mt-0.5 tabular-nums shrink-0">{num}.</span>
             <span className="flex-1 min-w-0">{parseInline(rest)}</span>
           </div>
         );
       } else if (line.trim() === "") {
-        elements.push(<div key={i} className="h-2" />);
+        elements.push(<div key={i} className="h-2 first:hidden" />);
       } else {
         elements.push(
-          <p key={i} className="text-[#E8EAF2] text-[15.5px] sm:text-[16px] leading-[1.7] my-1 font-sans select-text whitespace-pre-wrap">
+          <p key={i} className="text-[#E8EAF2] text-[15.5px] sm:text-[16px] leading-[1.7] my-1 first:mt-0 font-sans select-text whitespace-pre-wrap">
             {parseInline(line)}
           </p>
         );
@@ -981,49 +982,6 @@ export default function AetrixChatWorkspace({
 
                 <div className="h-px bg-[#31353D]" />
 
-                {/* Chat Questions Navigation (jumps directly to any prompt in this chat) */}
-                {userQuestions.length > 0 && (
-                  <div className="flex flex-col max-h-[38%] min-h-0" id="sidebar-questions-section">
-                    <div className="flex items-center justify-between px-2 mb-1.5">
-                      <span className="text-[11px] font-medium uppercase tracking-wider text-[#8B91A0]">
-                        Questions ({userQuestions.length})
-                      </span>
-                    </div>
-                    <div className="overflow-y-auto flex flex-col gap-1 pr-1" id="sidebar-questions-list">
-                      {userQuestions.map((q, idx) => {
-                        const isSelectedQ = selectedQuestionId === q.id;
-                        const label =
-                          q.content.trim() ||
-                          (q.imageNames?.[0] ? `Image: ${q.imageNames[0]}` : "Attached media");
-                        return (
-                          <button
-                            key={q.id}
-                            type="button"
-                            onClick={() => jumpToQuestion(q.id)}
-                            className={`flex items-start gap-2 w-full text-left px-2.5 py-2 rounded-xl text-xs transition-colors cursor-pointer border ${
-                              isSelectedQ
-                                ? "bg-[#0A84FF]/15 border-[#0A84FF]/45 text-[#AAC7FF] font-medium"
-                                : "bg-transparent border-transparent text-[#C0C6D6] hover:bg-[#262A32] hover:text-white"
-                            }`}
-                          >
-                            <span
-                              className={`text-[10.5px] font-semibold tabular-nums shrink-0 mt-0.5 ${
-                                isSelectedQ ? "text-[#0A84FF]" : "text-[#8B91A0]"
-                              }`}
-                            >
-                              {idx + 1}.
-                            </span>
-                            <span className="line-clamp-2 leading-snug flex-1 min-w-0">
-                              {label}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                    <div className="h-px bg-[#31353D] mt-2.5" />
-                  </div>
-                )}
-
                 {/* History / Recent Chats */}
                 <div className="flex flex-col flex-1 min-h-0">
                   <div className="flex items-center justify-between px-2 mb-1.5">
@@ -1110,83 +1068,182 @@ export default function AetrixChatWorkspace({
       </AnimatePresence>
 
       {/* Main Home Content Area — full-screen seamless dark canvas */}
-      <div className="flex-1 flex flex-col min-h-0 w-full relative overflow-hidden bg-[#10131B] transition-colors duration-200">
-        {/* Soft atmospheric blue glow ONLY on empty greeting screen */}
-        <div
-          className={`absolute inset-x-0 top-0 pointer-events-none transition-opacity duration-300 z-0 ${
-            messages.length === 0 && !activeGeneration
-              ? "h-[65%] opacity-100 aetrix-sky-bloom"
-              : "h-0 opacity-0"
-          }`}
-        />
+      <div className="flex-1 flex flex-col min-h-0 w-full relative overflow-hidden bg-[#10131B]">
+        {/* Soft atmospheric blue glow ONLY mounted on empty greeting screen */}
+        {messages.length === 0 && !activeGeneration && (
+          <div className="absolute inset-x-0 top-0 h-[65%] pointer-events-none z-0 aetrix-sky-bloom" />
+        )}
 
-        {/* Top Bar — Floating Menu left, New Chat right (no cards, compact during chat) */}
+        {/* Soft top scroll fade scrim during active chat (matches ChatGPT floating top edge) */}
+        {(messages.length > 0 || activeGeneration) && (
+          <div
+            className="absolute inset-x-0 top-0 h-20 pointer-events-none z-20"
+            style={{
+              background:
+                "linear-gradient(to bottom, #10131B 0%, rgba(16,19,27,0.72) 52%, rgba(16,19,27,0) 100%)",
+            }}
+          />
+        )}
+
+        {/* Floating ChatGPT-style Top Controls — Frosted circle (2-line menu) left, frosted pill (Compose + More) right */}
         <header
-          className={`w-full flex items-center justify-between px-4 sm:px-6 relative z-20 shrink-0 ${
-            messages.length === 0 && !activeGeneration ? "pt-4 pb-2" : "pt-2 pb-1"
-          }`}
+          id="home-top-toolbar"
+          className="absolute top-2.5 inset-x-3 flex items-center justify-between bg-transparent z-30 pointer-events-none"
         >
           <button
             type="button"
-            onClick={() => setIsSidebarOpen(true)}
+            onClick={() => {
+              setIsTopMoreOpen(false);
+              setIsSidebarOpen(true);
+            }}
             aria-label="Open menu"
             id="home-menu-btn"
-            className="inline-flex items-center justify-center p-2 -ml-2 bg-transparent border-0 text-[#E0E2ED] hover:text-white active:scale-95 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF] rounded-lg cursor-pointer"
+            className="pointer-events-auto inline-flex items-center justify-center w-12 h-12 rounded-full bg-[#242832]/82 hover:bg-[#2E3340]/90 backdrop-blur-md border border-white/12 text-white shadow-[0_6px_20px_rgba(0,0,0,0.42)] active:scale-95 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF] cursor-pointer"
           >
-            <AlignLeft className="w-6 h-6" strokeWidth={2} />
+            <svg
+              viewBox="0 0 24 24"
+              className="w-[22px] h-[22px]"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.3"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <line x1="5" y1="9" x2="19" y2="9" />
+              <line x1="5" y1="15" x2="13.5" y2="15" />
+            </svg>
           </button>
 
-          <button
-            type="button"
-            onClick={resetToEmptyState}
-            aria-label="New chat"
-            title="New chat"
-            id="home-new-chat-btn"
-            className="inline-flex items-center justify-center p-2 -mr-2 bg-transparent border-0 text-[#E0E2ED] hover:text-white active:scale-95 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF] rounded-lg cursor-pointer"
-          >
-            <SquarePen className="w-[22px] h-[22px]" strokeWidth={2} />
-          </button>
+          <div className="pointer-events-auto relative flex items-center h-12 rounded-full bg-[#242832]/82 backdrop-blur-md border border-white/12 shadow-[0_6px_20px_rgba(0,0,0,0.42)] px-1 gap-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                setIsTopMoreOpen(false);
+                resetToEmptyState();
+              }}
+              aria-label="New chat"
+              title="New chat"
+              id="home-new-chat-btn"
+              className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-transparent border-0 text-white hover:bg-white/10 active:scale-95 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF] cursor-pointer"
+            >
+              <SquarePen className="w-[21px] h-[21px]" strokeWidth={2.05} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsTopMoreOpen((prev) => !prev)}
+              aria-label="Chat questions"
+              title="Chat questions"
+              aria-expanded={isTopMoreOpen}
+              id="home-questions-btn"
+              className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-transparent border-0 text-white hover:bg-white/10 active:scale-95 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF] cursor-pointer"
+            >
+              <HelpCircle className="w-[20px] h-[20px]" strokeWidth={2.05} />
+            </button>
+
+            <AnimatePresence>
+              {isTopMoreOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-30"
+                    onClick={() => setIsTopMoreOpen(false)}
+                    aria-hidden="true"
+                  />
+                  <motion.div
+                    initial={{ opacity: 0, y: -6, scale: 0.96 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -4, scale: 0.96 }}
+                    transition={{ duration: 0.14 }}
+                    id="home-questions-menu"
+                    className="absolute right-0 top-14 w-72 max-w-[82vw] max-h-[60dvh] flex flex-col rounded-2xl bg-[#1C2027]/95 backdrop-blur-xl border border-[#31353D] shadow-[0_12px_36px_rgba(0,0,0,0.55)] overflow-hidden z-40"
+                  >
+                    <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-[#31353D]/80 shrink-0">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-[#9BA3B4]">
+                        Chat Questions ({userQuestions.length})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setIsTopMoreOpen(false)}
+                        aria-label="Close questions"
+                        className="w-6 h-6 rounded-full hover:bg-white/10 text-[#9BA3B4] hover:text-white flex items-center justify-center cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="flex-1 overflow-y-auto p-1.5 space-y-1">
+                      {userQuestions.length === 0 ? (
+                        <p className="px-3 py-4 text-center text-xs text-[#8B91A0]">
+                          No questions in this chat yet.
+                        </p>
+                      ) : (
+                        userQuestions.map((q, idx) => {
+                          const isSelectedQ = selectedQuestionId === q.id;
+                          const label = (q.content || "Attachment").trim();
+                          return (
+                            <button
+                              key={q.id}
+                              type="button"
+                              onClick={() => {
+                                setIsTopMoreOpen(false);
+                                jumpToQuestion(q.id);
+                              }}
+                              className={`w-full flex items-start gap-2.5 px-3 py-2 rounded-xl text-left text-xs transition-colors cursor-pointer ${
+                                isSelectedQ
+                                  ? "bg-[#0A84FF]/15 text-[#AAC7FF] font-medium"
+                                  : "bg-transparent text-[#E0E2ED] hover:bg-white/10 hover:text-white"
+                              }`}
+                            >
+                              <span className="text-[11px] font-semibold text-[#0A84FF] tabular-nums mt-0.5 shrink-0">
+                                {idx + 1}.
+                              </span>
+                              <span className="line-clamp-2 leading-snug break-words flex-1 min-w-0">
+                                {label}
+                              </span>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </motion.div>
+                </>
+              )}
+            </AnimatePresence>
+          </div>
         </header>
 
-        {/* Scrollable Chat / Centered Greeting Area — full width from the top */}
+        {/* Full-Screen Scrollable Chat / Centered Greeting Area — flows all the way to top edge behind floating buttons */}
         <main
           ref={messagesPaneRef}
           onScroll={handleMessagesScroll}
-          className={`flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain scroll-smooth px-4 sm:px-6 flex flex-col relative z-10 w-full ${
-            messages.length === 0 && !activeGeneration ? "py-3" : "pt-1 pb-2"
-          }`}
+          className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain scroll-smooth px-4 sm:px-6 pt-0 pb-2 flex flex-col relative z-10 w-full"
           id="aetrix-messages-pane"
         >
-          <AnimatePresence mode="wait">
-            {messages.length === 0 && !activeGeneration ? (
-              <motion.section
-                key="greeting-section"
-                id="greeting-section"
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -16, filter: "blur(4px)" }}
-                transition={{ duration: 0.34, ease: [0.2, 0, 0, 1] }}
-                className="flex-1 flex flex-col items-center justify-center text-center gap-3 pb-4"
-              >
-                <AetrixCloudAvatar size={118} mood="greeting" tint="blue" floating={true} />
-                <div className="space-y-1.5 mt-1">
-                  <h1 className="font-display text-[26px] sm:text-[32px] font-normal tracking-tight text-[#E0E2ED] text-balance leading-tight">
-                    {getWeekdayGreeting()}
-                  </h1>
-                  <p className="font-sans text-[15px] sm:text-base text-[#C0C6D6] text-pretty">
-                    What&apos;s on your mind today?
-                  </p>
-                </div>
-              </motion.section>
-            ) : (
-              <motion.section
-                key={activeConversationId || "active-thread"}
-                id="chat-thread"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                transition={{ duration: 0.16 }}
-                className="flex-1 flex flex-col gap-5 pt-1 pb-8 w-full"
-              >
+          {messages.length === 0 && !activeGeneration ? (
+            <motion.section
+              key="greeting-section"
+              id="greeting-section"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.34, ease: [0.2, 0, 0, 1] }}
+              className="flex-1 flex flex-col items-center justify-center text-center gap-3 pt-12 pb-4"
+            >
+              <AetrixCloudAvatar size={118} mood="greeting" tint="blue" floating={true} />
+              <div className="space-y-1.5 mt-1">
+                <h1 className="font-display text-[26px] sm:text-[32px] font-normal tracking-tight text-[#E0E2ED] text-balance leading-tight">
+                  {getWeekdayGreeting()}
+                </h1>
+                <p className="font-sans text-[15px] sm:text-base text-[#C0C6D6] text-pretty">
+                  What&apos;s on your mind today?
+                </p>
+              </div>
+            </motion.section>
+          ) : (
+            <section
+              key={activeConversationId || "active-thread"}
+              id="chat-thread"
+              className="flex-1 flex flex-col gap-4 pt-[68px] pb-6 w-full"
+            >
                 {messages.map((msg) => {
                   const isUser = msg.role === "user";
                   const isStreamingThis = !isUser && msg.id === streamingMessageId;
@@ -1195,18 +1252,18 @@ export default function AetrixChatWorkspace({
                   return (
                     <motion.div
                       key={msg.id}
-                      initial={{ opacity: 0, y: 10 }}
+                      initial={{ opacity: 0, y: 8 }}
                       animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.2, ease: [0.2, 0, 0, 1] }}
-                      className={`flex flex-col w-full scroll-mt-2 transition-colors duration-300 ${
+                      transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }}
+                      className={`flex flex-col w-full scroll-mt-[68px] transition-colors duration-300 ${
                         isUser ? "items-end" : "items-start"
                       } ${isHighlighted ? "bg-[#0A84FF]/8 -mx-4 px-4 sm:-mx-6 sm:px-6 py-2" : ""}`}
                       id={`message-container-${msg.id}`}
                     >
                       {!isUser && (
-                        <div className="flex items-center gap-1.5 mb-1.5">
+                        <div className="flex items-center gap-1.5 mb-0.5">
                           <AetrixCloudMark className="w-4 h-3.5 shrink-0" variant="blue" />
-                          <span className="text-[12px] font-medium text-[#9BA3B4] tracking-wide">
+                          <span className="text-[11.5px] font-medium text-[#9BA3B4] tracking-wide">
                             Aetrix AI
                           </span>
                         </div>
@@ -1331,14 +1388,14 @@ export default function AetrixChatWorkspace({
                   <motion.div
                     key={activeGeneration.assistantMessageId}
                     id={`message-container-${activeGeneration.assistantMessageId}`}
-                    initial={{ opacity: 0, y: 8 }}
+                    initial={{ opacity: 0, y: 6 }}
                     animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.16 }}
+                    transition={{ duration: 0.14 }}
                     className="flex flex-col items-start w-full"
                   >
-                    <div className="flex items-center gap-1.5 mb-1.5">
+                    <div className="flex items-center gap-1.5 mb-0.5">
                       <AetrixCloudMark className="w-4 h-3.5 shrink-0" variant="blue" />
-                      <span className="text-[12px] font-medium text-[#9BA3B4] tracking-wide">
+                      <span className="text-[11.5px] font-medium text-[#9BA3B4] tracking-wide">
                         Aetrix AI
                       </span>
                     </div>
@@ -1380,9 +1437,8 @@ export default function AetrixChatWorkspace({
                   </motion.div>
                 )}
                 <div ref={messagesEndRef} />
-              </motion.section>
-            )}
-          </AnimatePresence>
+            </section>
+          )}
         </main>
 
         {/* Floating Jump-to-Latest Button (shown when user scrolls up) */}

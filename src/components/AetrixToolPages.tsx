@@ -657,7 +657,7 @@ function ChatToolWorkspace({
   };
 
   return (
-    <div className="relative w-full h-[100dvh] max-h-[100dvh] overflow-y-auto bg-[#0B0F19] text-white flex flex-col items-center justify-start overflow-x-hidden font-sans pb-16 selection:bg-[#00BFFF]/30">
+    <div className="relative w-full h-[100dvh] max-h-[100dvh] overflow-hidden bg-[#0B0F19] text-white flex flex-col font-sans selection:bg-[#00BFFF]/30">
       {/* 60 FPS Stars Background Layer */}
       <div className="absolute inset-0 z-0">
         <PremiumSpaceBackground />
@@ -671,12 +671,6 @@ function ChatToolWorkspace({
         @keyframes grid-pulse {
           0%, 100% { opacity: 0.08; }
           50% { opacity: 0.18; }
-        }
-        .custom-glow {
-          box-shadow: 0 0 35px rgba(0, 191, 255, 0.12);
-        }
-        .blue-glow {
-          box-shadow: 0 0 40px rgba(30, 58, 138, 0.4);
         }
       `}</style>
 
@@ -695,8 +689,8 @@ function ChatToolWorkspace({
       {/* Toast Alert Area */}
       <div className="fixed top-6 right-6 z-50 flex flex-col gap-2" id="chat-toasts">
         {toasts.map((t) => (
-          <div 
-            key={t.id} 
+          <div
+            key={t.id}
             className="px-4 py-2.5 rounded-xl border border-[#00BFFF]/30 bg-[#0c0c0f]/95 backdrop-blur-md text-xs text-gray-200 flex items-center gap-2.5 shadow-xl animate-slide-in"
           >
             <div className="w-1.5 h-1.5 rounded-full bg-[#00BFFF] shadow-[0_0_8px_#00BFFF]" />
@@ -705,226 +699,195 @@ function ChatToolWorkspace({
         ))}
       </div>
 
-      {/* Redesigned Header element to match Resume AI and Summarizer AI exactly */}
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-6 pb-2 w-full relative z-10 flex flex-col">
-        <header className="flex items-center justify-between mb-8" id="chat-header-row">
-          <div className="flex items-center gap-4">
-            <button 
-              onClick={onBack}
-              className="flex items-center justify-center border border-white/10 hover:border-white/30 bg-white/5 hover:bg-white/10 text-white rounded-full p-2.5 transition-all cursor-pointer shadow-md"
-              id="chat-back-arrow"
-            >
-              <ArrowLeft className="w-5 h-5 text-gray-300" />
-            </button>
+      {/* Seamless Transparent Top Toolbar */}
+      <header
+        className="w-full max-w-4xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between bg-transparent relative z-20 shrink-0"
+        id="chat-header-row"
+      >
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label="Back"
+            className="flex items-center justify-center min-w-[44px] min-h-[44px] bg-transparent border-0 hover:bg-white/10 text-gray-200 hover:text-white rounded-xl transition-colors cursor-pointer"
+            id="chat-back-arrow"
+          >
+            <ArrowLeft className="w-6 h-6" />
+          </button>
 
-            <div className="flex flex-col text-left" id="chat-logo-branding">
-              <div className="flex items-center gap-2">
-                <div className="relative w-6 h-6 flex items-center justify-center shrink-0">
-                  <div className="absolute inset-0 bg-[#00BFFF]/20 rounded-full blur-[2px]" />
-                  <div className="w-5 h-5 rounded-full border border-[#00BFFF]/50 bg-black flex items-center justify-center text-[10px] text-[#00BFFF] font-black z-10">
-                    A
-                  </div>
-                  <div className="absolute w-7 h-3 border border-[#00BFFF]/40 rounded-full -rotate-[20deg]" />
-                </div>
-                <span className="font-extrabold tracking-[0.2em] text-sm text-white font-sans">AETRIX <span className="text-[#00BFFF]">AI</span></span>
+          <div className="flex items-center gap-2" id="chat-logo-branding">
+            <div className="relative w-6 h-6 flex items-center justify-center shrink-0">
+              <div className="w-5 h-5 rounded-full border border-[#00BFFF]/50 bg-black flex items-center justify-center text-[10px] text-[#00BFFF] font-black z-10">
+                A
               </div>
-              <span className="text-gray-400 text-[10px] font-bold tracking-wider mt-0.5 uppercase flex items-center gap-1.5 pl-8">
-                CHAT AI 💬
-              </span>
+              <div className="absolute w-7 h-3 border border-[#00BFFF]/40 rounded-full -rotate-[20deg]" />
             </div>
+            <span className="font-extrabold tracking-[0.16em] text-sm text-white font-sans">
+              AETRIX <span className="text-[#00BFFF]">AI</span>
+            </span>
           </div>
+        </div>
 
-          {/* User profile avatar on the right / Orb Decoration */}
-          <div className="relative w-16 h-16 flex items-center justify-center cursor-pointer" id="chat-user-profile-avatar" onClick={() => addToast(`Session connected under: ${userEmail || "guest"}`, "info")}>
-            <div className="absolute inset-0 bg-[#00BFFF]/10 rounded-full blur-xl animate-pulse" />
-            <div className="absolute w-11 h-11 rounded-full border border-blue-500/30 bg-gradient-to-tr from-[#050505] via-[#0a122c] to-[#0c1a3a] flex items-center justify-center shadow-[0_0_15px_rgba(0,191,255,0.2)] overflow-hidden">
-              <User className="w-5 h-5 text-[#00BFFF]" />
-            </div>
-            <div className="absolute w-14 h-7 border border-[#00BFFF]/30 rounded-full -rotate-[22deg] animate-[spin_12s_linear_infinite]" />
-          </div>
-        </header>
-      </div>
-
-      {/* Main chat window layout with Glassmorphism */}
-      <div className="relative w-full max-w-4xl px-4 sm:px-6 z-10 flex flex-col items-center">
-        <motion.div 
-          initial={{ opacity: 0, y: 15 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4 }}
-          className="w-full border border-white/10 bg-[#0c0c0e]/45 backdrop-blur-3xl rounded-3xl overflow-hidden flex flex-col h-[620px] shadow-2xl custom-glow"
+        <button
+          type="button"
+          onClick={clearChat}
+          aria-label="Clear chat history"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-300 hover:text-red-400 bg-transparent border-0 px-2.5 py-2 rounded-xl hover:bg-white/5 transition-colors cursor-pointer"
         >
-          {/* Header controls inside chat card */}
-          <div className="px-5 py-3.5 border-b border-white/10 bg-black/45 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse shadow-[0_0_6px_#22c55e]" />
-              <span className="text-[10px] font-mono text-gray-400 tracking-wider">NEURAL LINK ACTIVE // CH-{(Date.now() % 10000)}</span>
+          <Trash2 className="w-4 h-4" />
+          <span className="hidden sm:inline">Clear</span>
+        </button>
+      </header>
+
+      {/* Full-Screen Seamless Messages Pane (no outer card, no AI bubble card) */}
+      <div className="flex-1 min-h-0 w-full relative z-10 flex flex-col">
+        <div className="flex-1 min-h-0 w-full max-w-4xl mx-auto overflow-y-auto overflow-x-hidden px-4 sm:px-6 pt-1 pb-6 space-y-5">
+          {messages.length === 0 ? (
+            <div className="h-full flex flex-col items-center justify-center text-center max-w-md mx-auto py-8">
+              <AetrixUploadedLogo />
+
+              <h2 className="text-xl font-extrabold text-white tracking-tight">AETRIX Chat</h2>
+              <p className="text-sm text-gray-400 mt-2 leading-relaxed max-w-sm">
+                Ask anything or pick a starter topic below:
+              </p>
+
+              <div className="grid grid-cols-1 gap-2.5 w-full mt-6">
+                {[
+                  "Explain the AGI safety alignment problem",
+                  "How to implement a fast binary search in Python",
+                  "Write a summary of quantum entanglement"
+                ].map((topic, i) => (
+                  <button
+                    key={i}
+                    onClick={() => handleSend(topic)}
+                    className="p-3.5 text-left bg-white/[0.04] hover:bg-[#00BFFF]/10 rounded-xl text-sm text-gray-200 hover:text-white transition-all flex items-center justify-between group cursor-pointer"
+                  >
+                    <span className="font-medium">{topic}</span>
+                    <ChevronRight className="w-4 h-4 text-gray-500 group-hover:text-[#00BFFF] transition-colors shrink-0" />
+                  </button>
+                ))}
+              </div>
             </div>
-            <button 
-              onClick={clearChat}
-              className="text-[10px] font-bold text-gray-400 hover:text-red-400 flex items-center gap-1.5 transition-all bg-white/5 border border-white/10 px-2.5 py-1 rounded-lg hover:bg-red-500/10 hover:border-red-500/30"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>CLEAR HISTORY</span>
-            </button>
-          </div>
-
-          {/* Messages screen panel */}
-          <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-4">
-            {messages.length === 0 ? (
-              <div className="h-full flex flex-col items-center justify-center text-center max-w-md mx-auto">
-                <AetrixUploadedLogo />
-                
-                <h2 className="text-lg font-extrabold text-white tracking-tight">AETRIX Cognitive Workspace</h2>
-                <p className="text-xs text-gray-400 mt-2 leading-relaxed max-w-sm">
-                  Initiate secure end-to-end conversation with the AETRIX core system. Choose a curated topic to trigger direct deep learning analysis:
-                </p>
-                
-                <div className="grid grid-cols-1 gap-2.5 w-full mt-6">
-                  {[
-                    "Explain the AGI safety alignment problem",
-                    "How to implement a fast binary search in Python",
-                    "Write a summary of quantum entanglement"
-                  ].map((topic, i) => (
-                    <button
-                      key={i}
-                      onClick={() => handleSend(topic)}
-                      className="p-3 text-left bg-white/[0.03] hover:bg-[#00BFFF]/5 border border-white/10 hover:border-[#00BFFF]/30 rounded-xl text-xs text-gray-300 hover:text-white transition-all shadow-sm flex items-center justify-between group"
-                    >
-                      <span className="font-medium">{topic}</span>
-                      <ChevronRight className="w-3.5 h-3.5 text-gray-500 group-hover:text-[#00BFFF] transition-colors" />
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              messages.map((m) => (
-                <div key={m.id} className={`flex flex-col ${m.role === "user" ? "items-end" : "items-start"} select-text`}>
-                  {editingMessageId === m.id ? (
-                    <div className="w-full max-w-[85%] bg-[#101424]/90 border border-[#00BFFF]/40 rounded-2xl p-3 flex flex-col gap-2 shadow-xl mb-1.5 backdrop-blur-md">
-                      <textarea
-                        value={editingText}
-                        onChange={(e) => setEditingText(e.target.value)}
-                        className="w-full bg-black/45 border border-white/10 rounded-xl p-2.5 text-xs text-white outline-none focus:border-[#00BFFF]/60 resize-none h-20 font-sans leading-relaxed"
-                      />
-                      <div className="flex items-center justify-end gap-2 text-[10px]">
-                        <button
-                          onClick={() => {
-                            setEditingMessageId(null);
-                            setEditingText("");
-                          }}
-                          className="px-3 py-1.5 rounded-lg border border-white/10 text-gray-400 hover:bg-white/5 transition-all font-bold"
-                        >
-                          CANCEL
-                        </button>
-                        <button
-                          onClick={() => handleSaveEdit(m.id)}
-                          className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-blue-600 to-[#00BFFF] text-white hover:opacity-90 active:scale-[0.98] transition-all font-bold"
-                        >
-                          SAVE CHANGES
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <>
-                      <div 
-                        id={`msg-text-${m.id}`}
-                        onMouseDown={(e) => startLongPress(e, m)}
-                        onTouchStart={(e) => startLongPress(e, m)}
-                        onContextMenu={(e) => {
-                          e.preventDefault();
-                          setSelectedMessage(m);
-                          setIsBottomSheetOpen(true);
+          ) : (
+            messages.map((m) => (
+              <div key={m.id} className={`flex flex-col w-full ${m.role === "user" ? "items-end" : "items-start"} select-text`}>
+                {editingMessageId === m.id ? (
+                  <div className="w-full max-w-[88%] bg-[#101424]/90 border border-[#00BFFF]/40 rounded-2xl p-3 flex flex-col gap-2 mb-1.5">
+                    <textarea
+                      value={editingText}
+                      onChange={(e) => setEditingText(e.target.value)}
+                      className="w-full bg-black/45 border border-white/10 rounded-xl p-2.5 text-sm text-white outline-none focus:border-[#00BFFF]/60 resize-none h-24 font-sans leading-relaxed"
+                    />
+                    <div className="flex items-center justify-end gap-2 text-xs">
+                      <button
+                        onClick={() => {
+                          setEditingMessageId(null);
+                          setEditingText("");
                         }}
-                        className={`max-w-[85%] rounded-2xl p-4 text-xs leading-relaxed shadow-lg select-text cursor-pointer transition-all active:scale-[0.99] ${
-                          m.role === "user" 
-                            ? "bg-gradient-to-r from-blue-600 to-[#00BFFF] text-white rounded-tr-none border border-white/10" 
-                            : "bg-[#101424]/70 border border-white/10 text-gray-200 rounded-tl-none backdrop-blur-md"
-                        }`}
-                        title="Long press or right click for menu options"
+                        className="px-3 py-1.5 rounded-lg border border-white/10 text-gray-400 hover:bg-white/5 transition-all font-bold cursor-pointer"
                       >
-                        {m.content.startsWith("### ") ? (
-                          <div className="space-y-2 select-text">
-                            <h3 className="text-white font-extrabold text-sm border-b border-white/10 pb-1 select-text">{m.content.split("\n")[0].substring(4)}</h3>
-                            <p className="whitespace-pre-wrap select-text">{m.content.split("\n").slice(1).join("\n")}</p>
-                          </div>
-                        ) : (
-                          <p className="whitespace-pre-wrap select-text">{m.content}</p>
-                        )}
-                      </div>
-                      {m.role === "assistant" && (
-                        <button 
-                          onClick={() => copyToClipboard(m.content)}
-                          className="mt-1.5 text-[10px] text-gray-500 hover:text-white flex items-center gap-1 bg-white/5 hover:bg-white/10 border border-white/10 px-2 py-0.5 rounded-md transition-all self-start ml-1"
-                        >
-                          <Copy className="w-3 h-3" />
-                          <span>Copy response</span>
-                        </button>
+                        CANCEL
+                      </button>
+                      <button
+                        onClick={() => handleSaveEdit(m.id)}
+                        className="px-3 py-1.5 rounded-lg bg-[#0A84FF] text-white hover:opacity-90 active:scale-[0.98] transition-all font-bold cursor-pointer"
+                      >
+                        SAVE CHANGES
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <div
+                      id={`msg-text-${m.id}`}
+                      onMouseDown={(e) => startLongPress(e, m)}
+                      onTouchStart={(e) => startLongPress(e, m)}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        setSelectedMessage(m);
+                        setIsBottomSheetOpen(true);
+                      }}
+                      className={`select-text cursor-pointer transition-all ${
+                        m.role === "user"
+                          ? "max-w-[85%] sm:max-w-[72%] rounded-2xl rounded-br-md bg-[#0A84FF] text-white px-4 py-2.5 text-[15px] leading-relaxed"
+                          : "w-full bg-transparent border-0 p-0 text-gray-100 text-[15.5px] sm:text-[16px] leading-[1.7]"
+                      }`}
+                      title="Long press or right click for menu options"
+                    >
+                      {m.content.startsWith("### ") ? (
+                        <div className="space-y-2 select-text">
+                          <h3 className="text-white font-semibold text-[17.5px] border-b border-white/10 pb-1 select-text">
+                            {m.content.split("\n")[0].substring(4)}
+                          </h3>
+                          <p className="whitespace-pre-wrap select-text">{m.content.split("\n").slice(1).join("\n")}</p>
+                        </div>
+                      ) : (
+                        <p className="whitespace-pre-wrap select-text">{m.content}</p>
                       )}
-                    </>
-                  )}
-                </div>
-              ))
-            )}
-            {loading && (
-              <div className="flex items-center gap-1.5 p-3.5 bg-white/5 border border-white/10 rounded-2xl rounded-tl-none w-28 text-xs text-gray-400 backdrop-blur-md">
-                <div className="flex gap-1 items-center justify-center">
-                  <span className="w-2 h-2 rounded-full bg-[#00BFFF] animate-[bounce_1s_infinite_100ms] shadow-[0_0_8px_#00BFFF]" />
-                  <span className="w-2 h-2 rounded-full bg-[#00BFFF] animate-[bounce_1s_infinite_200ms] shadow-[0_0_8px_#00BFFF]" />
-                  <span className="w-2 h-2 rounded-full bg-[#00BFFF] animate-[bounce_1s_infinite_300ms] shadow-[0_0_8px_#00BFFF]" />
-                </div>
+                    </div>
+                    {m.role === "assistant" && (
+                      <button
+                        type="button"
+                        onClick={() => copyToClipboard(m.content)}
+                        className="mt-1.5 text-xs text-gray-400 hover:text-white flex items-center gap-1.5 bg-transparent border-0 px-1 py-1 rounded-lg hover:bg-white/5 transition-colors self-start cursor-pointer"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Copy</span>
+                      </button>
+                    )}
+                  </>
+                )}
               </div>
-            )}
-            <div ref={endRef} />
-          </div>
+            ))
+          )}
+          {loading && (
+            <div className="flex items-center gap-1.5 py-2">
+              <span className="w-2 h-2 rounded-full bg-[#00BFFF] animate-[bounce_1s_infinite_100ms]" />
+              <span className="w-2 h-2 rounded-full bg-[#00BFFF] animate-[bounce_1s_infinite_200ms]" />
+              <span className="w-2 h-2 rounded-full bg-[#00BFFF] animate-[bounce_1s_infinite_300ms]" />
+            </div>
+          )}
+          <div ref={endRef} />
+        </div>
 
-          {/* Footer input controller */}
-          <div className="p-4 border-t border-white/10 bg-black/45">
-            <div className="flex items-center gap-2 bg-[#121214]/90 border border-white/10 focus-within:border-[#00BFFF]/50 focus-within:shadow-[0_0_15px_rgba(0,191,255,0.15)] rounded-2xl px-3 sm:px-4 py-1.5 transition-all">
-              
-              {/* Attachment, Image, Voice Controls */}
-              <div className="flex items-center gap-1.5 shrink-0 border-r border-white/10 pr-2 sm:pr-3">
-                <button 
-                  onClick={() => addToast("Attachment handler initialized. Select a file under sandboxed link.", "info")}
-                  className="p-2 rounded-lg text-gray-400 hover:text-white hover:bg-white/5 transition-all"
-                  title="Attach file"
-                >
-                  <Paperclip className="w-4 h-4" />
-                </button>
-                <button 
-                  onClick={() => addToast("Image processing sandbox activated.", "info")}
-                  className="p-2 rounded-lg text-gray-400 hover:text-white hover:bg-white/5 transition-all"
-                  title="Upload image"
-                >
-                  <Image className="w-4 h-4" />
-                </button>
-                <button 
-                  onClick={() => addToast("Voice dictation calibration initialized.", "info")}
-                  className="p-2 rounded-lg text-gray-400 hover:text-white hover:bg-white/5 transition-all"
-                  title="Voice input"
-                >
-                  <Mic className="w-4 h-4" />
-                </button>
-              </div>
-
-              <input 
-                type="text"
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && handleSend()}
-                placeholder="Message AETRIX AI..."
-                className="flex-1 bg-transparent border-none outline-none py-2 text-xs text-white placeholder-gray-500"
-              />
-              
-              <button 
-                onClick={() => handleSend()}
-                disabled={!input.trim()}
-                className="p-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-[#00BFFF] hover:shadow-[0_0_12px_rgba(0,191,255,0.4)] text-white transition-all disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:shadow-none shrink-0"
+        {/* Seamless Bottom Prompt Bar (no card footer strip) */}
+        <div className="w-full max-w-4xl mx-auto px-3 sm:px-6 pt-1 pb-4 shrink-0">
+          <div className="flex items-center gap-2 bg-[#161B26] border border-white/10 focus-within:border-[#00BFFF]/50 rounded-full px-3 sm:px-4 py-1.5 transition-all">
+            <div className="flex items-center gap-1 shrink-0 pr-1">
+              <button
+                onClick={() => addToast("Attachment handler initialized. Select a file under sandboxed link.", "info")}
+                className="p-2 rounded-full text-gray-400 hover:text-white hover:bg-white/5 transition-all cursor-pointer"
+                title="Attach file"
               >
-                <Send className="w-4 h-4" />
+                <Paperclip className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => addToast("Voice dictation calibration initialized.", "info")}
+                className="p-2 rounded-full text-gray-400 hover:text-white hover:bg-white/5 transition-all cursor-pointer"
+                title="Voice input"
+              >
+                <Mic className="w-4 h-4" />
               </button>
             </div>
+
+            <input
+              type="text"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && handleSend()}
+              placeholder="Message AETRIX AI..."
+              className="flex-1 bg-transparent border-none outline-none py-2 text-sm text-white placeholder-gray-500"
+            />
+
+            <button
+              onClick={() => handleSend()}
+              disabled={!input.trim()}
+              className="w-9 h-9 rounded-full bg-[#0A84FF] hover:bg-[#0073E0] text-white flex items-center justify-center transition-all disabled:opacity-30 disabled:cursor-not-allowed shrink-0 cursor-pointer"
+            >
+              <Send className="w-4 h-4" />
+            </button>
           </div>
-        </motion.div>
+        </div>
       </div>
 
       {/* Modern, elegant glassmorphism bottom sheet with custom 250ms animation */}
