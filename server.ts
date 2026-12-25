@@ -58,77 +58,46 @@ function getGenAI() {
 // API ENDPOINTS & HELPER FUNCTIONS
 // ----------------------------------------------------
 
+const FAST_TEXT_FALLBACKS = ["gemini-3.5-flash-lite", "gemini-helium"];
+const IMAGE_FALLBACKS = ["gemini-3.1-flash-lite-image", "gemini-3-pro-image"];
+
 /**
- * Automatically retries generateContent calls with exponential backoff and model fallbacks
- * to handle temporary 503 (UNAVAILABLE) or 429 (RESOURCE_EXHAUSTED) spikes gracefully.
+ * Automatically retries generateContent calls (used for image generation)
+ * with exponential backoff and model fallbacks.
  */
-async function generateContentWithRetry(ai: any, params: { model: string; contents: any; config?: any }, maxRetries = 2) {
+async function generateContentWithRetry(
+  ai: any,
+  params: { model: string; contents: any; config?: any },
+  maxRetries = 2
+) {
   let attempt = 0;
   let currentModel = params.model;
 
-  // Fastest supported models first for minimal latency
-  const textFallbacks = ["gemini-3.5-flash-lite", "gemini-helium", "gemini-3.1-flash-lite", "gemini-flash-latest"];
-  const imageFallbacks = ["gemini-3.1-flash-lite-image", "gemini-3.1-flash-image", "gemini-3-pro-image"];
-
   while (attempt <= maxRetries) {
     try {
-      const response = await ai.models.generateContent({
-        ...params,
-        model: currentModel
-      });
-      return response;
-    } catch (err: any) {
-      const errMsg = err.message || "";
-      const isRetryable = errMsg.includes("503") ||
-                          errMsg.includes("UNAVAILABLE") ||
-                          errMsg.includes("RESOURCE_EXHAUSTED") ||
-                          errMsg.includes("NOT_FOUND") ||
-                          err.status === 503 ||
-                          err.status === 429 ||
-                          err.status === 404;
-
-      if (isRetryable && attempt < maxRetries) {
-        attempt++;
-        const isImageModel = currentModel.includes("image") || currentModel.includes("veo");
-        const fallbackChain = isImageModel ? imageFallbacks : textFallbacks;
-        const idx = fallbackChain.indexOf(currentModel);
-        currentModel = idx !== -1 ? fallbackChain[(idx + 1) % fallbackChain.length] : fallbackChain[0];
-
-        await new Promise(resolve => setTimeout(resolve, 150 * attempt));
-      } else {
-        throw err;
-      }
-    }
-  }
-}
-
-async function generateContentStreamWithRetry(ai: any, params: { model: string; contents: any; config?: any }, maxRetries = 2) {
-  let attempt = 0;
-  let currentModel = params.model;
-  const textFallbacks = ["gemini-3.5-flash-lite", "gemini-helium", "gemini-3.1-flash-lite", "gemini-flash-latest"];
-
-  while (attempt <= maxRetries) {
-    try {
-      return await ai.models.generateContentStream({
+      return await ai.models.generateContent({
         ...params,
         model: currentModel,
       });
     } catch (err: any) {
       const errMsg = String(err?.message || "");
-      const isRetryable = errMsg.includes("503") ||
-                          errMsg.includes("UNAVAILABLE") ||
-                          errMsg.includes("RESOURCE_EXHAUSTED") ||
-                          errMsg.includes("NOT_FOUND") ||
-                          errMsg.includes("Incomplete JSON") ||
-                          err?.status === 503 ||
-                          err?.status === 429 ||
-                          err?.status === 404;
+      const isRetryable =
+        errMsg.includes("503") ||
+        errMsg.includes("UNAVAILABLE") ||
+        errMsg.includes("RESOURCE_EXHAUSTED") ||
+        errMsg.includes("NOT_FOUND") ||
+        err?.status === 503 ||
+        err?.status === 429 ||
+        err?.status === 404;
 
       if (isRetryable && attempt < maxRetries) {
         attempt++;
-        const idx = textFallbacks.indexOf(currentModel);
-        currentModel = idx !== -1 ? textFallbacks[(idx + 1) % textFallbacks.length] : textFallbacks[0];
-        await new Promise(resolve => setTimeout(resolve, 150 * attempt));
+        const isImageModel = currentModel.includes("image");
+        const fallbackChain = isImageModel ? IMAGE_FALLBACKS : FAST_TEXT_FALLBACKS;
+        const idx = fallbackChain.indexOf(currentModel);
+        currentModel =
+          idx !== -1 ? fallbackChain[(idx + 1) % fallbackChain.length] : fallbackChain[0];
+        await new Promise((resolve) => setTimeout(resolve, 150 * attempt));
       } else {
         throw err;
       }
@@ -136,103 +105,161 @@ async function generateContentStreamWithRetry(ai: any, params: { model: string; 
   }
 }
 
-// 1. CHAT ENDPOINT
+function buildInteractionInput(messages: any[]) {
+  // Filter out empty assistant stubs or prior error messages so context stays clean and fast
+  const cleaned = messages.filter((m: any) => {
+    if (!m) return false;
+    if (m.isError) return false;
+    const hasText = typeof m.content === "string" && m.content.trim().length > 0;
+    const hasMedia =
+      Boolean(m.image) ||
+      (Array.isArray(m.images) && m.images.length > 0) ||
+      (Array.isArray(m.attachments) && m.attachments.length > 0) ||
+      Boolean(m.voiceNoteUrl);
+    if (!hasText && !hasMedia) return false;
+    if (m.role === "assistant" && typeof m.content === "string" && m.content.startsWith("Could not reach Aetrix AI:")) {
+      return false;
+    }
+    return true;
+  });
+
+  const recent = cleaned.slice(-14);
+  const mediaCutoff = Math.max(0, recent.length - 2);
+
+  return recent.map((m: any, idx: number) => {
+    const isUser = m.role === "user";
+    const includeBinaryMedia = isUser && idx >= mediaCutoff;
+    const contentBlocks: any[] = [];
+
+    if (typeof m.content === "string" && m.content.trim()) {
+      contentBlocks.push({ type: "text", text: m.content });
+    } else if (includeBinaryMedia && (m.image || (m.images && m.images.length > 0))) {
+      contentBlocks.push({ type: "text", text: "Please describe or analyze the provided image." });
+    }
+
+    if (includeBinaryMedia) {
+      const imageList: string[] = [];
+      if (typeof m.image === "string") imageList.push(m.image);
+      if (Array.isArray(m.images)) {
+        for (const img of m.images) {
+          if (typeof img === "string" && !imageList.includes(img)) imageList.push(img);
+        }
+      }
+      for (const img of imageList) {
+        const match = img.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
+        if (match && match[1] && match[2]) {
+          contentBlocks.push({
+            type: "image",
+            mime_type: match[1],
+            data: match[2],
+          });
+        }
+      }
+
+      if (typeof m.voiceNoteUrl === "string") {
+        const match = m.voiceNoteUrl.match(/^data:(audio\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
+        if (match && match[1] && match[2]) {
+          contentBlocks.push({
+            type: "audio",
+            mime_type: match[1],
+            data: match[2],
+          });
+        }
+      }
+    }
+
+    if (Array.isArray(m.attachments)) {
+      for (const att of m.attachments) {
+        const attType = String(att?.type || "");
+        const attName = String(att?.name || "file");
+        if (
+          attType.startsWith("text/") ||
+          /\.(txt|csv|json|xml|md)$/i.test(attName)
+        ) {
+          try {
+            const match = String(att?.dataUrl || "").match(/^data:.*?;base64,(.+)$/);
+            if (match && match[1]) {
+              const textContent = Buffer.from(match[1], "base64")
+                .toString("utf-8")
+                .slice(0, 12000);
+              contentBlocks.push({
+                type: "text",
+                text: `\n[Attached File: "${attName}"]\n${textContent}\n`,
+              });
+            }
+          } catch {
+            // ignore attachment decode errors
+          }
+        } else {
+          contentBlocks.push({
+            type: "text",
+            text: `\n[Attached File: "${attName}" (${attType}, ${att?.size || "unknown"})]\n`,
+          });
+        }
+      }
+    }
+
+    if (contentBlocks.length === 0) {
+      contentBlocks.push({ type: "text", text: "" });
+    }
+
+    return {
+      type: isUser ? "user_input" : "model_output",
+      content: contentBlocks,
+    };
+  });
+}
+
+function isRetryableAIError(err: any): boolean {
+  const errMsg = String(err?.message || "");
+  return (
+    errMsg.includes("503") ||
+    errMsg.includes("500") ||
+    errMsg.includes("UNAVAILABLE") ||
+    errMsg.includes("RESOURCE_EXHAUSTED") ||
+    errMsg.includes("NOT_FOUND") ||
+    errMsg.includes("Incomplete JSON") ||
+    errMsg.includes("fetch failed") ||
+    errMsg.includes("ECONNRESET") ||
+    errMsg.includes("ETIMEDOUT") ||
+    err?.status === 503 ||
+    err?.status === 500 ||
+    err?.status === 429 ||
+    err?.status === 404
+  );
+}
+
+// 1. CHAT ENDPOINT (Interactions API + low-latency streaming + reliable fallbacks)
 app.post("/api/chat", async (req, res) => {
   try {
     const { messages, model, customSystemInstruction, stream } = req.body;
-    
+
     if (!messages || !Array.isArray(messages)) {
       return res.status(400).json({ error: "Messages array is required." });
     }
 
-    const selectedModel = model === "gemini-pro" ? "gemini-3.1-pro-preview" : "gemini-3.5-flash-lite";
-
     const ai = getGenAI();
     if (!ai) {
-      return res.status(500).json({ error: "GEMINI_API_KEY is not defined. Please check your environment variables." });
+      return res.status(500).json({
+        error: "GEMINI_API_KEY is not defined. Please check your environment variables.",
+      });
     }
 
-    // Keep the most recent turns for fast response latency while preserving full context
-    const recentMessages = messages.slice(-14);
-    const contents = recentMessages.map((m: any) => {
-      const role = m.role === "user" ? "user" : "model";
-      const parts: any[] = [];
+    const primaryModel = model === "gemini-pro" ? "gemini-helium" : "gemini-3.5-flash-lite";
+    const modelOrder =
+      primaryModel === "gemini-helium"
+        ? ["gemini-helium", "gemini-3.5-flash-lite"]
+        : ["gemini-3.5-flash-lite", "gemini-helium"];
 
-      if (m.content) {
-        parts.push({ text: m.content });
-      } else if (m.image || (m.images && m.images.length > 0)) {
-        parts.push({ text: "Please describe or analyze the provided images/media." });
-      } else {
-        parts.push({ text: "" });
-      }
+    const inputSteps = buildInteractionInput(messages);
+    if (inputSteps.length === 0) {
+      return res.status(400).json({ error: "Please enter a message." });
+    }
 
-      if (m.image) {
-        const matches = m.image.match(/^data:(image\/[a-zA-Z+]+);base64,(.+)$/);
-        if (matches && matches.length === 3) {
-          const mimeType = matches[1];
-          const data = matches[2];
-          parts.push({
-            inlineData: {
-              mimeType,
-              data
-            }
-          });
-        }
-      }
-
-      if (m.images && Array.isArray(m.images)) {
-        m.images.forEach((img: string) => {
-          const matches = img.match(/^data:(image\/[a-zA-Z+]+);base64,(.+)$/);
-          if (matches && matches.length === 3) {
-            const mimeType = matches[1];
-            const data = matches[2];
-            parts.push({
-              inlineData: {
-                mimeType,
-                data
-              }
-            });
-          }
-        });
-      }
-
-      if (m.attachments && Array.isArray(m.attachments)) {
-        m.attachments.forEach((att: any) => {
-          if (att.type.startsWith("text/") || att.name.endsWith(".txt") || att.name.endsWith(".csv") || att.name.endsWith(".json") || att.name.endsWith(".xml")) {
-            try {
-              const matches = att.dataUrl.match(/^data:.*?;base64,(.+)$/);
-              if (matches && matches[1]) {
-                const textContent = Buffer.from(matches[1], "base64").toString("utf-8");
-                parts.push({ text: `\n[Attached File Context: "${att.name}"]\n${textContent}\n` });
-              }
-            } catch (e) {
-              console.error("Failed to decode text attachment", e);
-            }
-          } else {
-            parts.push({ text: `\n[User attached file: "${att.name}" (Type: ${att.type}, Size: ${att.size})]\n` });
-          }
-        });
-      }
-
-      if (m.voiceNoteUrl) {
-        const matches = m.voiceNoteUrl.match(/^data:(audio\/[a-zA-Z0-9+]+);base64,(.+)$/);
-        if (matches && matches.length === 3) {
-          const mimeType = matches[1];
-          const data = matches[2];
-          parts.push({
-            inlineData: {
-              mimeType,
-              data
-            }
-          });
-        }
-      }
-
-      return {
-        role,
-        parts,
-      };
-    });
+    const singleTurnInput =
+      inputSteps.length === 1 && inputSteps[0].type === "user_input"
+        ? inputSteps[0].content
+        : inputSteps;
 
     const systemInstruction =
       "You are Aetrix AI, an advanced educational and general-purpose AI assistant created for the Aetrix AI platform (CEO: Thummala Mani, Published: 9 Jun 2026). Never claim to be Google Gemini or mention Gemini.\n\n" +
@@ -275,52 +302,120 @@ app.post("/api/chat", async (req, res) => {
         ? `\n\n**ACTIVE MODE / CUSTOM INSTRUCTIONS**:\n${customSystemInstruction.trim().slice(0, 2000)}`
         : "");
 
+    let lastError: any = null;
+
+    // 1. Streaming path (fastest time-to-first-token)
     if (stream) {
-      let wroteAny = false;
-      try {
-        const aiStream = await generateContentStreamWithRetry(ai, {
-          model: selectedModel,
-          contents,
-          config: { systemInstruction },
-        });
+      for (let i = 0; i < modelOrder.length; i++) {
+        const currentModel = modelOrder[i];
+        let wroteAny = false;
+        try {
+          const eventStream = await ai.interactions.create({
+            model: currentModel,
+            input: singleTurnInput,
+            system_instruction: systemInstruction,
+            generation_config: { thinking_level: "minimal" },
+            stream: true,
+            store: false,
+          });
 
-        for await (const chunk of aiStream) {
-          const piece = chunk?.text || "";
-          if (!piece) continue;
-          if (!wroteAny) {
-            wroteAny = true;
-            res.setHeader("Content-Type", "text/plain; charset=utf-8");
-            res.setHeader("Cache-Control", "no-cache, no-transform");
-            res.setHeader("X-Accel-Buffering", "no");
-            res.flushHeaders?.();
+          for await (const event of eventStream) {
+            if (
+              event?.event_type === "step.delta" &&
+              event?.delta?.type === "text" &&
+              event?.delta?.text
+            ) {
+              if (!wroteAny) {
+                wroteAny = true;
+                res.setHeader("Content-Type", "text/plain; charset=utf-8");
+                res.setHeader("Cache-Control", "no-cache, no-transform");
+                res.setHeader("X-Accel-Buffering", "no");
+                res.flushHeaders?.();
+              }
+              res.write(event.delta.text);
+            }
           }
-          res.write(piece);
-        }
 
-        if (wroteAny) {
-          return res.end();
-        }
-      } catch (streamErr: any) {
-        console.warn("[Gemini API] Stream failed, falling back to standard generateContent:", streamErr?.message || streamErr);
-        if (wroteAny || res.headersSent) {
-          return res.end();
+          if (wroteAny) {
+            return res.end();
+          }
+        } catch (streamErr: any) {
+          lastError = streamErr;
+          console.warn(
+            `[Aetrix AI] Stream error on ${currentModel}:`,
+            streamErr?.message || streamErr
+          );
+          if (wroteAny || res.headersSent) {
+            return res.end();
+          }
+          if (!isRetryableAIError(streamErr) && i === 0) {
+            break;
+          }
         }
       }
     }
 
-    const response = await generateContentWithRetry(ai, {
-      model: selectedModel,
-      contents,
-      config: { systemInstruction },
-    });
+    // 2. Non-streaming fallback path (guarantees reply if stream fails before first token)
+    for (let i = 0; i < modelOrder.length; i++) {
+      const currentModel = modelOrder[i];
+      try {
+        const interaction = await ai.interactions.create({
+          model: currentModel,
+          input: singleTurnInput,
+          system_instruction: systemInstruction,
+          generation_config: { thinking_level: "minimal" },
+          store: false,
+        });
 
-    return res.json({ text: response?.text });
+        const text = interaction?.output_text || "";
+        if (text) {
+          return res.json({ text });
+        }
+      } catch (err: any) {
+        lastError = err;
+        console.warn(
+          `[Aetrix AI] Interactions fallback error on ${currentModel}:`,
+          err?.message || err
+        );
+        if (!isRetryableAIError(err) && i === 0) {
+          break;
+        }
+      }
+    }
+
+    // 3. Final transcript-based retry in case multi-turn step schema triggered a 400
+    if (Array.isArray(singleTurnInput) && inputSteps.length > 1) {
+      const transcript = inputSteps
+        .map((step) => {
+          const roleLabel = step.type === "user_input" ? "User" : "Assistant";
+          const txt = step.content
+            .filter((b: any) => b.type === "text" && b.text)
+            .map((b: any) => b.text)
+            .join("\n");
+          return `${roleLabel}: ${txt}`;
+        })
+        .join("\n\n");
+
+      const interaction = await ai.interactions.create({
+        model: "gemini-3.5-flash-lite",
+        input: transcript,
+        system_instruction: systemInstruction,
+        generation_config: { thinking_level: "minimal" },
+        store: false,
+      });
+
+      return res.json({ text: interaction?.output_text || "" });
+    }
+
+    throw lastError || new Error("No response received from AI service.");
   } catch (err: any) {
     console.error("Gemini API Error in /api/chat:", err);
     if (res.headersSent) {
       return res.end();
     }
-    return res.status(500).json({ error: err.message || "An error occurred while contacting the AI service." });
+    return res.status(500).json({
+      error: err?.message || "An error occurred while contacting the AI service.",
+    });
   }
 });
 
@@ -374,23 +469,24 @@ app.post("/api/generate-image", async (req, res) => {
 app.post("/api/summarize-pdf", async (req, res) => {
   try {
     const { pdfName, pdfSize, mockText } = req.body;
-    
-    let summaryPrompt = `Please summarize this document: "${pdfName}" (Size: ${pdfSize}). Key extractable content or description: ${mockText || "This is a machine learning blueprint outlining core neural activation pathways and futuristic server-side structures."}`;
-    
+
+    const summaryPrompt = `Please summarize this document: "${pdfName}" (Size: ${pdfSize}). Key extractable content or description: ${mockText || "Document overview requested."}`;
+
     const ai = getGenAI();
     if (!ai) {
       return res.status(500).json({ error: "GEMINI_API_KEY is not defined. Please check your environment variables." });
     }
 
-    const response = await generateContentWithRetry(ai, {
-      model: "gemini-3.5-flash",
-      contents: summaryPrompt,
-      config: {
-        systemInstruction: "You are a professional PDF analyzer. Give a sleek executive summary with bullet points, structured sections, and a key findings section.",
-      }
+    const interaction = await ai.interactions.create({
+      model: "gemini-helium",
+      input: summaryPrompt,
+      system_instruction:
+        "You are a professional PDF analyzer. Give a sleek executive summary with bullet points, structured sections, and a key findings section.",
+      generation_config: { thinking_level: "minimal" },
+      store: false,
     });
 
-    return res.json({ summary: response?.text });
+    return res.json({ summary: interaction?.output_text || "" });
   } catch (err: any) {
     console.error("Gemini API Error in /api/summarize-pdf:", err);
     return res.status(500).json({ error: err.message || "An error occurred during PDF summarization." });

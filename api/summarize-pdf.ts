@@ -45,16 +45,16 @@ export default async function handler(req: any, res: any) {
       mockText || "Document overview requested."
     }`;
 
-    const response = await ai.models.generateContent({
-      model: "gemini-3.5-flash",
-      contents: summaryPrompt,
-      config: {
-        systemInstruction:
-          "You are a professional PDF analyzer. Give a sleek executive summary with bullet points, structured sections, and a key findings section.",
-      },
+    const interaction = await ai.interactions.create({
+      model: "gemini-helium",
+      input: summaryPrompt,
+      system_instruction:
+        "You are a professional PDF analyzer. Give a sleek executive summary with bullet points, structured sections, and a key findings section.",
+      generation_config: { thinking_level: "minimal" },
+      store: false,
     });
 
-    return res.status(200).json({ summary: response?.text || "" });
+    return res.status(200).json({ summary: interaction?.output_text || "" });
   } catch (err: any) {
     console.error("API error in /api/summarize-pdf:", err);
     return res.status(500).json({

@@ -407,13 +407,31 @@ export function ChatStoreProvider({
 
       // Run API call detached from UI component lifecycle (continues across tab switches)
       (async () => {
+        let flushTimer: ReturnType<typeof setTimeout> | null = null;
+        let finished = false;
+        const clearFlush = () => {
+          if (flushTimer !== null) {
+            clearTimeout(flushTimer);
+            flushTimer = null;
+          }
+        };
+
         try {
+          const cleanHistory = historySnapshot.filter(
+            (m) =>
+              !m.isError &&
+              !(
+                m.role === "assistant" &&
+                m.content.startsWith("Could not reach Aetrix AI:")
+              )
+          );
+
           const response = await fetch("/api/chat", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               stream: true,
-              messages: historySnapshot.map((m) => ({
+              messages: cleanHistory.map((m) => ({
                 role: m.role,
                 content: m.content,
                 image: m.image,
@@ -439,10 +457,10 @@ export function ChatStoreProvider({
             const reader = response.body.getReader();
             const decoder = new TextDecoder();
             let started = false;
-            let rafPending = false;
 
             const pushStreamUpdate = () => {
-              rafPending = false;
+              flushTimer = null;
+              if (finished) return;
               const nextGen: InFlightGeneration = {
                 convId: targetConvId,
                 assistantMessageId: assistantId,
@@ -464,14 +482,14 @@ export function ChatStoreProvider({
               if (!started) {
                 started = true;
                 pushStreamUpdate();
-              } else if (!rafPending) {
-                rafPending = true;
-                requestAnimationFrame(pushStreamUpdate);
+              } else if (flushTimer === null) {
+                flushTimer = setTimeout(pushStreamUpdate, 32);
               }
             }
 
             fullText += decoder.decode();
-            if (!started) {
+            clearFlush();
+            if (!started || !fullText.trim()) {
               throw new Error("Unable to get a response right now.");
             }
           } else {
@@ -483,6 +501,9 @@ export function ChatStoreProvider({
             }
             fullText = data.text;
           }
+
+          finished = true;
+          clearFlush();
 
           const finalMsg: ChatMessage = {
             id: assistantId,
@@ -503,6 +524,9 @@ export function ChatStoreProvider({
             return copy;
           });
         } catch (err: any) {
+          finished = true;
+          clearFlush();
+
           const errorMsg: ChatMessage = {
             id: `ai-err-${Date.now()}`,
             role: "assistant",
