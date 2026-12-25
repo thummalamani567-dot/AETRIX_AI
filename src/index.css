@@ -11,13 +11,6 @@
   --color-sky-blue-soft: #3E90FF;
   --color-charcoal: #141416;
 
-  --color-light-surface: #FFFFFF;
-  --color-light-low: #F4F5F7;
-  --color-light-container: #EBEDF8;
-  --color-light-border: #E0E2ED;
-  --color-light-text: #181C23;
-  --color-light-muted: #5B5E67;
-
   --color-dark-surface: #10131B;
   --color-dark-low: #181C23;
   --color-dark-container: #1C2027;
@@ -27,7 +20,7 @@
   --color-dark-muted: #C0C6D6;
 }
 
-/* Global viewport boundaries — Light & Dark Themes */
+/* Global viewport boundaries — Dark Theme Only */
 html, body, #root {
   margin: 0;
   padding: 0;
@@ -35,31 +28,15 @@ html, body, #root {
   height: 100dvh;
   max-height: 100dvh;
   overflow: hidden;
-  background-color: #FFFFFF;
-  color: #181C23;
-  color-scheme: light;
-  overscroll-behavior: none;
-  font-family: "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  transition: background-color 200ms ease, color 200ms ease;
-}
-
-html.dark, html.dark body, html.dark #root {
   background-color: #10131B;
   color: #E0E2ED;
   color-scheme: dark;
+  overscroll-behavior: none;
+  font-family: "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
-/* Aetrix Sky-Blue Atmospheric Bloom */
+/* Aetrix Sky-Blue Atmospheric Bloom (Dark) */
 .aetrix-sky-bloom {
-  background: radial-gradient(
-    ellipse 90% 65% at 50% 24%,
-    rgba(10, 132, 255, 0.22) 0%,
-    rgba(62, 144, 255, 0.09) 48%,
-    rgba(255, 255, 255, 0) 80%
-  );
-}
-
-html.dark .aetrix-sky-bloom {
   background: radial-gradient(
     ellipse 92% 68% at 50% 24%,
     rgba(10, 132, 255, 0.26) 0%,
@@ -71,22 +48,13 @@ html.dark .aetrix-sky-bloom {
 .aetrix-sky-soft {
   background: linear-gradient(
     180deg,
-    rgba(10, 132, 255, 0.12) 0%,
-    rgba(166, 196, 253, 0.06) 48%,
-    rgba(255, 255, 255, 0) 100%
-  );
-}
-
-html.dark .aetrix-sky-soft {
-  background: linear-gradient(
-    180deg,
     rgba(10, 132, 255, 0.16) 0%,
     rgba(38, 71, 120, 0.07) 48%,
     rgba(16, 19, 27, 0) 100%
   );
 }
 
-/* Scrollbars */
+/* Dark Scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -95,17 +63,10 @@ html.dark .aetrix-sky-soft {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(24, 28, 35, 0.14);
+  background: rgba(224, 226, 237, 0.16);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(24, 28, 35, 0.26);
-}
-
-html.dark ::-webkit-scrollbar-thumb {
-  background: rgba(224, 226, 237, 0.16);
-}
-html.dark ::-webkit-scrollbar-thumb:hover {
   background: rgba(224, 226, 237, 0.30);
 }
 
@@ -150,18 +111,6 @@ html.dark ::-webkit-scrollbar-thumb:hover {
 }
 
 .animate-aetrix-shimmer {
-  background: linear-gradient(
-    90deg,
-    rgba(235, 237, 248, 0.9) 0%,
-    rgba(10, 132, 255, 0.18) 45%,
-    rgba(166, 196, 253, 0.35) 60%,
-    rgba(235, 237, 248, 0.9) 100%
-  );
-  background-size: 200% 100%;
-  animation: aetrix-shimmer 1.9s ease-in-out infinite;
-}
-
-html.dark .animate-aetrix-shimmer {
   background: linear-gradient(
     90deg,
     rgba(49, 53, 61, 0.55) 0%,

@@ -11,12 +11,10 @@ import {
   MessageSquare,
   Check,
   RotateCcw,
-  Sun,
-  Moon,
 } from "lucide-react";
 import { AetrixCloudAvatar, AetrixCloudMark, CloudTint } from "./AetrixCloudAvatar";
 import BottomNav from "./BottomNav";
-import { useTheme } from "../context/ThemeContext";
+import { readJsonResponse, extractApiError } from "../utils/safeFetchJson";
 
 export interface CustomAssistant {
   id: string;
@@ -73,7 +71,6 @@ export default function AetrixCloudPage({
   onOpenLibrary,
   addToast,
 }: AetrixCloudPageProps) {
-  const { theme, toggleTheme } = useTheme();
   const storageKey = getStorageKey(userEmail);
 
   const [assistants, setAssistants] = useState<CustomAssistant[]>(() => {
@@ -304,12 +301,13 @@ export default function AetrixCloudPage({
         }),
       });
 
+      const { data, rawText } = await readJsonResponse(res);
       if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData?.error || "Unable to reach assistant right now.");
+        throw new Error(
+          extractApiError(res, data, rawText, "Unable to reach assistant right now.")
+        );
       }
 
-      const data = await res.json();
       const replyText =
         data?.response || data?.text || "I'm here and ready to help—could you rephrase that?";
 
@@ -382,17 +380,9 @@ export default function AetrixCloudPage({
               onClick={() => openEditModal(activeAssistant)}
               aria-label="Edit assistant"
               title="Edit assistant"
-              className="w-10 h-10 rounded-full bg-[#F4F5F7] dark:bg-[#1C2027] border border-[#E0E2ED] dark:border-[#31353D] flex items-center justify-center text-[#5B5E67] dark:text-[#C0C6D6] hover:text-[#0A84FF] hover:bg-[#EBEDF8] dark:hover:bg-[#262A32] transition-colors cursor-pointer"
+              className="w-10 h-10 rounded-full bg-[#1C2027] border border-[#31353D] flex items-center justify-center text-[#C0C6D6] hover:text-[#0A84FF] hover:bg-[#262A32] transition-colors cursor-pointer"
             >
               <Pencil className="w-[16px] h-[16px]" />
-            </button>
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-              className="w-10 h-10 rounded-full bg-[#F4F5F7] dark:bg-[#1C2027] border border-[#E0E2ED] dark:border-[#31353D] flex items-center justify-center text-[#181C23] dark:text-[#E0E2ED] hover:bg-[#EBEDF8] dark:hover:bg-[#262A32] transition-colors cursor-pointer"
-            >
-              {theme === "dark" ? <Sun className="w-[17px] h-[17px]" /> : <Moon className="w-[17px] h-[17px]" />}
             </button>
           </div>
         </header>
@@ -496,35 +486,23 @@ export default function AetrixCloudPage({
       {/* Minimal Top Bar */}
       <header className="h-[64px] shrink-0 px-5 sm:px-6 flex items-center justify-between relative z-20">
         <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-full bg-[#F4F5F7] dark:bg-[#1C2027] border border-[#E0E2ED] dark:border-[#31353D] flex items-center justify-center">
+          <div className="w-9 h-9 rounded-full bg-[#1C2027] border border-[#31353D] flex items-center justify-center">
             <AetrixCloudMark className="w-5 h-5" variant="blue" />
           </div>
-          <span className="font-display text-[17px] tracking-tight text-[#181C23] dark:text-[#E0E2ED]">
+          <span className="font-display text-[17px] tracking-tight text-[#E0E2ED]">
             Cloud
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-            id="cloud-theme-toggle"
-            className="w-10 h-10 rounded-full bg-[#F4F5F7] dark:bg-[#1C2027] border border-[#E0E2ED] dark:border-[#31353D] flex items-center justify-center text-[#181C23] dark:text-[#E0E2ED] hover:bg-[#EBEDF8] dark:hover:bg-[#262A32] transition-colors cursor-pointer"
-          >
-            {theme === "dark" ? <Sun className="w-[18px] h-[18px]" /> : <Moon className="w-[18px] h-[18px]" />}
-          </button>
-
-          <button
-            type="button"
-            onClick={openCreateModal}
-            id="cloud-new-assistant-btn"
-            className="h-10 px-4 rounded-full bg-[#0A84FF] hover:bg-[#0073E0] text-white text-[13px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shadow-[0_6px_18px_rgba(10,132,255,0.28)]"
-          >
-            <Plus className="w-4 h-4 stroke-[2.4]" />
-            <span>New</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={openCreateModal}
+          id="cloud-new-assistant-btn"
+          className="h-10 px-4 rounded-full bg-[#0A84FF] hover:bg-[#0073E0] text-white text-[13px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shadow-[0_6px_18px_rgba(10,132,255,0.28)]"
+        >
+          <Plus className="w-4 h-4 stroke-[2.4]" />
+          <span>New</span>
+        </button>
       </header>
 
       {/* Main Content */}

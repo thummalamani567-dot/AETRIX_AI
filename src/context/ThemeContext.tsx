@@ -1,64 +1,36 @@
-import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
+import React, { createContext, useContext, useEffect } from "react";
 
-export type ThemeMode = "light" | "dark";
+export type ThemeMode = "dark";
 
 interface ThemeContextValue {
   theme: ThemeMode;
-  setTheme: (mode: ThemeMode) => void;
-  toggleTheme: () => void;
 }
 
-const STORAGE_KEY = "aetrix_theme";
-
 const ThemeContext = createContext<ThemeContextValue>({
-  theme: "light",
-  setTheme: () => {},
-  toggleTheme: () => {},
+  theme: "dark",
 });
 
-function applyThemeClass(mode: ThemeMode) {
+function enforceDarkMode() {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
-  if (mode === "dark") {
-    root.classList.add("dark");
-    root.style.colorScheme = "dark";
-  } else {
-    root.classList.remove("dark");
-    root.style.colorScheme = "light";
-  }
+  root.classList.add("dark");
+  root.style.colorScheme = "dark";
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setThemeState] = useState<ThemeMode>(() => {
-    if (typeof window === "undefined") return "light";
-    try {
-      const saved = window.localStorage.getItem(STORAGE_KEY);
-      if (saved === "dark" || saved === "light") return saved;
-    } catch {
-      // ignore storage errors
-    }
-    return "light";
-  });
-
   useEffect(() => {
-    applyThemeClass(theme);
+    enforceDarkMode();
     try {
-      window.localStorage.setItem(STORAGE_KEY, theme);
+      window.localStorage.removeItem("aetrix_theme");
     } catch {
       // ignore storage errors
     }
-  }, [theme]);
-
-  const setTheme = useCallback((mode: ThemeMode) => {
-    setThemeState(mode);
   }, []);
 
-  const toggleTheme = useCallback(() => {
-    setThemeState((prev) => (prev === "dark" ? "light" : "dark"));
-  }, []);
+  enforceDarkMode();
 
   return (
-    <ThemeContext.Provider value={{ theme, setTheme, toggleTheme }}>
+    <ThemeContext.Provider value={{ theme: "dark" }}>
       {children}
     </ThemeContext.Provider>
   );

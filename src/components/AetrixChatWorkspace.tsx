@@ -3,12 +3,12 @@ import {
   AlignLeft, AudioLines, Plus, Mic, ArrowUp, X, Folder, BookOpen,
   Settings, LayoutGrid, Paperclip, Image as ImageIcon, Copy,
   ThumbsUp, ThumbsDown, Volume2, MessageSquare, ChevronRight,
-  User, UserPlus, Info, LogOut, FileText, Trash2, Edit3, Sun, Moon
+  User, UserPlus, Info, LogOut, FileText, Trash2, Edit3
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { AetrixCloudAvatar, AetrixCloudMark } from "./AetrixCloudAvatar";
 import BottomNav from "./BottomNav";
-import { useTheme } from "../context/ThemeContext";
+import { readJsonResponse, extractApiError } from "../utils/safeFetchJson";
 
 interface Message {
   id: string;
@@ -74,7 +74,6 @@ export default function AetrixChatWorkspace({
   onOpenProfile?: () => void;
   onOpenSettings?: () => void;
 }) {
-  const { theme, setTheme, toggleTheme } = useTheme();
 
   // Navigation & UI state
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
@@ -494,9 +493,11 @@ export default function AetrixChatWorkspace({
         }),
       });
 
-      const data = await response.json();
-      if (!response.ok || !data.text) {
-        throw new Error(data.error || "Unable to get a response right now.");
+      const { data, rawText } = await readJsonResponse(response);
+      if (!response.ok || !data?.text) {
+        throw new Error(
+          extractApiError(response, data, rawText, "Unable to get a response right now.")
+        );
       }
 
       const fullText: string = data.text;
@@ -894,44 +895,14 @@ export default function AetrixChatWorkspace({
                   <button
                     type="button"
                     onClick={() => { setIsSidebarOpen(false); setShowAboutModal(true); }}
-                    className="flex items-center gap-3 px-3 h-10 rounded-xl text-xs font-medium text-[#5B5E67] dark:text-[#C0C6D6] hover:text-[#181C23] dark:hover:text-white hover:bg-[#F4F5F7] dark:hover:bg-[#262A32] transition-colors cursor-pointer text-left"
+                    className="flex items-center gap-3 px-3 h-10 rounded-xl text-xs font-medium text-[#C0C6D6] hover:text-white hover:bg-[#262A32] transition-colors cursor-pointer text-left"
                   >
                     <Info className="w-4 h-4" />
                     <span>About Aetrix AI</span>
                   </button>
                 </div>
 
-                <div className="h-px bg-[#E0E2ED] dark:bg-[#31353D]" />
-
-                {/* Theme Switcher */}
-                <div className="flex items-center gap-1 p-1 rounded-full bg-[#F4F5F7] dark:bg-[#1C2027] border border-[#E0E2ED] dark:border-[#31353D]">
-                  <button
-                    type="button"
-                    onClick={() => setTheme("light")}
-                    className={`flex-1 h-8 rounded-full text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                      theme === "light"
-                        ? "bg-white text-[#181C23] shadow-sm"
-                        : "text-[#5B5E67] dark:text-[#C0C6D6]"
-                    }`}
-                  >
-                    <Sun className="w-3.5 h-3.5" />
-                    <span>Light</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setTheme("dark")}
-                    className={`flex-1 h-8 rounded-full text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                      theme === "dark"
-                        ? "bg-[#262A32] text-white shadow-sm"
-                        : "text-[#5B5E67] dark:text-[#C0C6D6]"
-                    }`}
-                  >
-                    <Moon className="w-3.5 h-3.5" />
-                    <span>Dark</span>
-                  </button>
-                </div>
-
-                <div className="h-px bg-[#E0E2ED] dark:bg-[#31353D]" />
+                <div className="h-px bg-[#31353D]" />
 
                 {/* Recent Chats */}
                 <div className="flex flex-col flex-1 min-h-0">
@@ -1076,45 +1047,32 @@ export default function AetrixChatWorkspace({
           }`}
         />
 
-        {/* Top Bar — minimal dual-theme icon buttons */}
+        {/* Top Bar — minimal dark icon buttons, no theme symbols */}
         <header className="w-full max-w-4xl mx-auto flex items-center justify-between px-5 pt-4 pb-2 relative z-20 shrink-0">
           <button
             type="button"
             onClick={() => setIsSidebarOpen(true)}
             aria-label="Open menu"
             id="home-menu-btn"
-            className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-[#F4F5F7] dark:bg-[#1C2027] text-[#181C23] dark:text-[#E0E2ED] border border-[#E0E2ED] dark:border-[#31353D] transition-colors duration-150 hover:bg-[#EBEDF8] dark:hover:bg-[#262A32] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF] cursor-pointer"
+            className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-[#1C2027] text-[#E0E2ED] border border-[#31353D] transition-colors duration-150 hover:bg-[#262A32] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF] cursor-pointer"
           >
             <AlignLeft className="w-[18px] h-[18px]" strokeWidth={1.8} />
           </button>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-              title={theme === "dark" ? "Light mode" : "Dark mode"}
-              id="home-theme-toggle"
-              className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-[#F4F5F7] dark:bg-[#1C2027] text-[#181C23] dark:text-[#E0E2ED] border border-[#E0E2ED] dark:border-[#31353D] transition-colors duration-150 hover:bg-[#EBEDF8] dark:hover:bg-[#262A32] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF] cursor-pointer"
-            >
-              {theme === "dark" ? <Sun className="w-[18px] h-[18px]" strokeWidth={1.8} /> : <Moon className="w-[18px] h-[18px]" strokeWidth={1.8} />}
-            </button>
-
-            <button
-              type="button"
-              onClick={toggleVoiceRecording}
-              aria-label="Start voice mode"
-              title={isRecording ? "Stop voice mode" : "Voice mode"}
-              id="home-voice-btn"
-              className={`inline-flex items-center justify-center w-10 h-10 rounded-full border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF] cursor-pointer ${
-                isRecording
-                  ? "bg-rose-500 border-rose-500 text-white"
-                  : "bg-[#F4F5F7] dark:bg-[#1C2027] text-[#181C23] dark:text-[#E0E2ED] border-[#E0E2ED] dark:border-[#31353D] hover:bg-[#EBEDF8] dark:hover:bg-[#262A32]"
-              }`}
-            >
-              <AudioLines className="w-[18px] h-[18px]" strokeWidth={1.8} />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={toggleVoiceRecording}
+            aria-label="Start voice mode"
+            title={isRecording ? "Stop voice mode" : "Voice mode"}
+            id="home-voice-btn"
+            className={`inline-flex items-center justify-center w-10 h-10 rounded-full border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF] cursor-pointer ${
+              isRecording
+                ? "bg-rose-500 border-rose-500 text-white"
+                : "bg-[#1C2027] text-[#E0E2ED] border-[#31353D] hover:bg-[#262A32]"
+            }`}
+          >
+            <AudioLines className="w-[18px] h-[18px]" strokeWidth={1.8} />
+          </button>
         </header>
 
         {/* Scrollable Chat / Centered Greeting Area */}

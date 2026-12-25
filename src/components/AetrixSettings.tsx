@@ -12,12 +12,7 @@ import {
   ChevronRight,
   FileText,
   LogOut,
-  Palette,
-  Sun,
-  Moon,
-  Check,
 } from "lucide-react";
-import { useTheme } from "../context/ThemeContext";
 
 interface AetrixSettingsProps {
   onBack: () => void;
@@ -34,7 +29,6 @@ export default function AetrixSettings({
   onLogout,
   onClearChatHistory,
 }: AetrixSettingsProps) {
-  const { theme, setTheme, toggleTheme } = useTheme();
   const [notifications, setNotifications] = useState({
     push: true,
     email: false,
@@ -45,7 +39,7 @@ export default function AetrixSettings({
   const [privacyMode, setPrivacyMode] = useState(true);
   const [aiCreativity, setAiCreativity] = useState(70);
   const [twoFactor, setTwoFactor] = useState(false);
-  const [activeGroup, setActiveGroup] = useState<string | null>("appearance");
+  const [activeGroup, setActiveGroup] = useState<string | null>(null);
 
   const handleToggleNotification = (key: keyof typeof notifications) => {
     setNotifications((prev) => {
@@ -81,18 +75,10 @@ export default function AetrixSettings({
         >
           <ArrowLeft className="w-[18px] h-[18px]" />
         </button>
-        <span className="font-bold tracking-tight text-sm text-[#181C23] dark:text-[#E0E2ED] absolute left-1/2 -translate-x-1/2 font-display">
+        <span className="font-bold tracking-tight text-sm text-[#E0E2ED] absolute left-1/2 -translate-x-1/2 font-display">
           Aetrix <span className="text-[#0A84FF]">AI</span>
         </span>
-        <button
-          type="button"
-          onClick={toggleTheme}
-          aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-          id="settings-theme-toggle"
-          className="w-10 h-10 text-[#181C23] dark:text-[#E0E2ED] bg-[#F4F5F7] dark:bg-[#1C2027] border border-[#E0E2ED] dark:border-[#31353D] hover:bg-[#EBEDF8] dark:hover:bg-[#262A32] rounded-full transition-all cursor-pointer flex items-center justify-center"
-        >
-          {theme === "dark" ? <Sun className="w-[18px] h-[18px]" /> : <Moon className="w-[18px] h-[18px]" />}
-        </button>
+        <div className="w-10 h-10" aria-hidden="true" />
       </header>
 
       {/* Main Container */}
@@ -107,81 +93,6 @@ export default function AetrixSettings({
         </div>
 
         <div className="space-y-3">
-          {/* Group 0: Appearance & Theme */}
-          <div className={cardClass}>
-            <button
-              type="button"
-              onClick={() => setActiveGroup(activeGroup === "appearance" ? null : "appearance")}
-              className={headerBtnClass}
-              id="settings-appearance-toggle"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-[#E6F1FF] dark:bg-[#264778]/50 flex items-center justify-center">
-                  <Palette className="w-4 h-4 text-[#0A84FF] dark:text-[#AAC7FF]" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-semibold text-[#181C23] dark:text-[#E0E2ED]">
-                    Appearance & Theme
-                  </h3>
-                  <p className="text-[11px] text-[#5B5E67] dark:text-[#C0C6D6]">
-                    {theme === "dark" ? "Dark mode active" : "Light mode active"}
-                  </p>
-                </div>
-              </div>
-              <ChevronRight
-                className={`w-4 h-4 text-[#5B5E67] dark:text-[#8B91A0] transition-transform ${
-                  activeGroup === "appearance" ? "rotate-90" : ""
-                }`}
-              />
-            </button>
-
-            {activeGroup === "appearance" && (
-              <div className={bodyClass}>
-                <div className="grid grid-cols-2 gap-3">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTheme("light");
-                      addToast("Switched to Light theme.", "info");
-                    }}
-                    id="theme-option-light"
-                    className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer flex items-center justify-between ${
-                      theme === "light"
-                        ? "border-[#0A84FF] bg-[#E6F1FF] text-[#005AB3]"
-                        : "border-[#E0E2ED] dark:border-[#31353D] bg-white dark:bg-[#1C2027] text-[#181C23] dark:text-[#E0E2ED] hover:border-[#0A84FF]/60"
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <Sun className="w-4 h-4" />
-                      <span className="text-xs font-semibold">Light</span>
-                    </div>
-                    {theme === "light" && <Check className="w-4 h-4 text-[#0A84FF]" />}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTheme("dark");
-                      addToast("Switched to Dark theme.", "info");
-                    }}
-                    id="theme-option-dark"
-                    className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer flex items-center justify-between ${
-                      theme === "dark"
-                        ? "border-[#0A84FF] bg-[#264778]/50 text-[#AAC7FF]"
-                        : "border-[#E0E2ED] dark:border-[#31353D] bg-white dark:bg-[#1C2027] text-[#181C23] dark:text-[#E0E2ED] hover:border-[#0A84FF]/60"
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <Moon className="w-4 h-4" />
-                      <span className="text-xs font-semibold">Dark</span>
-                    </div>
-                    {theme === "dark" && <Check className="w-4 h-4 text-[#0A84FF]" />}
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-
           {/* Group 1: Notifications */}
           <div className={cardClass}>
             <button
