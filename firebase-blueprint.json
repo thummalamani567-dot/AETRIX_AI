@@ -59,6 +59,14 @@
         "updatedAt": {
           "type": "string",
           "description": "ISO update timestamp"
+        },
+        "updatedAtMs": {
+          "type": "number",
+          "description": "Epoch millisecond timestamp for sorting"
+        },
+        "messages": {
+          "type": "array",
+          "description": "Ordered conversation messages (text and metadata)"
         }
       },
       "required": ["id", "userId", "title"]

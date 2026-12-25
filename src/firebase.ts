@@ -7,9 +7,16 @@ import {
   getDoc,
   setDoc,
   getDocFromServer,
+  collection,
+  getDocs,
+  deleteDoc,
+  query,
+  orderBy,
+  limit,
   Firestore,
 } from "firebase/firestore";
 import firebaseConfig from "../firebase-applet-config.json";
+import type { ChatConversation, ChatMessage } from "./types/chat";
 
 // Initialize Firebase App
 const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
@@ -157,3 +164,123 @@ export async function signInWithGoogle() {
 export async function logOutFirebase() {
   return await signOut(auth);
 }
+
+// ---------------------------------------------------------------------------
+// Chat Session Firestore Persistence (users/{uid}/chats/{chatId})
+// ---------------------------------------------------------------------------
+
+function sanitizeIdForFirestore(id: string): string {
+  return id.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 120) || `conv_${Date.now()}`;
+}
+
+// Strip heavy inline base64 payloads so each Firestore document stays safely under 1 MB.
+function sanitizeMessagesForCloud(messages: ChatMessage[]): Array<{
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  timestamp: string;
+  imageName?: string;
+  imageNames?: string[];
+  isError?: boolean;
+}> {
+  return messages.slice(-80).map((m) => {
+    const clean: {
+      id: string;
+      role: "user" | "assistant";
+      content: string;
+      timestamp: string;
+      imageName?: string;
+      imageNames?: string[];
+      isError?: boolean;
+    } = {
+      id: m.id,
+      role: m.role,
+      content: (m.content || "").slice(0, 20000),
+      timestamp: m.timestamp || "",
+    };
+    if (m.imageName) clean.imageName = m.imageName;
+    if (m.imageNames && m.imageNames.length > 0) clean.imageNames = m.imageNames;
+    if (m.isError) clean.isError = true;
+    return clean;
+  });
+}
+
+export async function listChatSessions(maxCount = 40): Promise<ChatConversation[]> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) return [];
+  if (typeof navigator !== "undefined" && !navigator.onLine) return [];
+  const path = `users/${uid}/chats`;
+  try {
+    const q = query(
+      collection(db, "users", uid, "chats"),
+      orderBy("updatedAtMs", "desc"),
+      limit(maxCount)
+    );
+    const snap = await getDocs(q);
+    const results: ChatConversation[] = [];
+    snap.forEach((docSnap) => {
+      const data = docSnap.data() as Record<string, any>;
+      if (!Array.isArray(data?.messages)) return;
+      results.push({
+        id: typeof data.id === "string" ? data.id : docSnap.id,
+        title: typeof data.title === "string" ? data.title : "New Chat",
+        messages: data.messages as ChatMessage[],
+        updatedAt:
+          typeof data.updatedAtMs === "number"
+            ? data.updatedAtMs
+            : Date.parse(data.updatedAt || "") || Date.now(),
+      });
+    });
+    return results;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+    return [];
+  }
+}
+
+export async function saveChatSession(conv: ChatConversation): Promise<void> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) return;
+  if (typeof navigator !== "undefined" && !navigator.onLine) return;
+  const safeChatId = sanitizeIdForFirestore(conv.id);
+  const path = `users/${uid}/chats/${safeChatId}`;
+  try {
+    const nowIso = new Date(conv.updatedAt || Date.now()).toISOString();
+    const docRef = doc(db, "users", uid, "chats", safeChatId);
+    await setDoc(
+      docRef,
+      {
+        id: conv.id,
+        userId: uid,
+        title: (conv.title || "New Chat").slice(0, 180),
+        messages: sanitizeMessagesForCloud(conv.messages),
+        updatedAtMs: conv.updatedAt || Date.now(),
+        updatedAt: nowIso,
+      },
+      { merge: true }
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteChatSession(convId: string): Promise<void> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) return;
+  if (typeof navigator !== "undefined" && !navigator.onLine) return;
+  const safeChatId = sanitizeIdForFirestore(convId);
+  const path = `users/${uid}/chats/${safeChatId}`;
+  try {
+    await deleteDoc(doc(db, "users", uid, "chats", safeChatId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function clearAllChatSessions(convIds: string[]): Promise<void> {
+  const uid = auth.currentUser?.uid;
+  if (!uid || convIds.length === 0) return;
+  if (typeof navigator !== "undefined" && !navigator.onLine) return;
+  await Promise.allSettled(convIds.map((id) => deleteChatSession(id)));
+}
+

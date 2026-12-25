@@ -1,6 +1,6 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useMemo, useCallback } from "react";
 import {
-  AlignLeft, SquarePen, Plus, Mic, ArrowUp, X, Folder, BookOpen,
+  AlignLeft, SquarePen, Plus, Mic, ArrowUp, ArrowDown, X, Folder, BookOpen,
   Settings, LayoutGrid, Copy, Code2, Languages, PenLine, Lightbulb,
   ThumbsUp, ThumbsDown, Volume2, MessageSquare, ChevronRight,
   User, UserPlus, Info, LogOut, FileText, Trash2, Edit3
@@ -8,7 +8,8 @@ import {
 import { motion, AnimatePresence } from "motion/react";
 import { AetrixCloudAvatar, AetrixCloudMark } from "./AetrixCloudAvatar";
 import BottomNav from "./BottomNav";
-import { readJsonResponse, extractApiError } from "../utils/safeFetchJson";
+import { useChatStore } from "../context/ChatStoreContext";
+import type { ChatMessage, ChatConversation } from "../types/chat";
 
 interface AiFeatureChip {
   id: string;
@@ -65,31 +66,8 @@ const HOME_AI_FEATURES: AiFeatureChip[] = [
 
 const THINKING_STEPS = ["Thinking", "Drafting answer", "Almost ready"];
 
-interface Message {
-  id: string;
-  role: "user" | "assistant";
-  content: string;
-  timestamp: string;
-  image?: string;
-  imageName?: string;
-  images?: string[];
-  imageNames?: string[];
-  attachments?: {
-    id: string;
-    name: string;
-    size: string;
-    type: string;
-    dataUrl: string;
-  }[];
-  voiceNoteUrl?: string;
-}
-
-interface Conversation {
-  id: string;
-  title: string;
-  messages: Message[];
-  updatedAt: number;
-}
+type Message = ChatMessage;
+type Conversation = ChatConversation;
 
 function getWeekdayGreeting(): string {
   const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -97,6 +75,7 @@ function getWeekdayGreeting(): string {
 }
 
 export default function AetrixChatWorkspace({
+  isActive = true,
   onLogout,
   userEmail,
   userName,
@@ -113,6 +92,7 @@ export default function AetrixChatWorkspace({
   onOpenProfile,
   onOpenSettings,
 }: {
+  isActive?: boolean;
   onLogout: () => void;
   userEmail: string;
   userName?: string;
@@ -129,31 +109,57 @@ export default function AetrixChatWorkspace({
   onOpenProfile?: () => void;
   onOpenSettings?: () => void;
 }) {
+  // Persistent application-level chat store (survives navigation between Home, Cloud, Library)
+  const {
+    conversations,
+    activeConversationId,
+    activeSessionTitle,
+    messages,
+    inputText,
+    setInputText,
+    activeFeatureId,
+    setActiveFeatureId,
+    isSidebarOpen,
+    setIsSidebarOpen,
+    selectedQuestionId,
+    setSelectedQuestionId,
+    inFlightByConv,
+    activeGeneration,
+    isActiveConvBusy,
+    sendMessage: sendStoreMessage,
+    selectConversation,
+    startNewChat,
+    renameConversation,
+    deleteConversation,
+    clearAllConversations,
+    updateMessageContent,
+    saveScrollPosition,
+    getScrollPosition,
+    isNearBottomRef,
+  } = useChatStore();
 
-  // Navigation & UI state
-  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  // Local transient UI state
   const [isAttachMenuOpen, setIsAttachMenuOpen] = useState(false);
-  const [activeSessionTitle, setActiveSessionTitle] = useState("New Chat");
   const [showAboutModal, setShowAboutModal] = useState(false);
   const [showClearAllConfirm, setShowClearAllConfirm] = useState(false);
-  const [activeFeatureId, setActiveFeatureId] = useState<string | null>(null);
   const [thinkingStep, setThinkingStep] = useState(0);
-
-  // Chatting State
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
-  const [inputText, setInputText] = useState(savedInputText || "");
-  const [isLoading, setIsLoading] = useState(false);
   const [toasts, setToasts] = useState<{ id: string; type: "success" | "info" | "error"; message: string }[]>([]);
-
-  // Animated flow & streaming states
-  const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
-  const [streamingText, setStreamingText] = useState("");
-  const streamTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [isSendPulsing, setIsSendPulsing] = useState(false);
+  const [showScrollToBottom, setShowScrollToBottom] = useState(false);
+  const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const isLoading = activeGeneration?.status === "loading";
+  const streamingMessageId =
+    activeGeneration?.status === "streaming" ? activeGeneration.assistantMessageId : null;
+  const streamingText =
+    activeGeneration?.status === "streaming" ? activeGeneration.streamingText : "";
 
   const activeFeature = HOME_AI_FEATURES.find((f) => f.id === activeFeatureId) || null;
+  const userQuestions = useMemo(
+    () => messages.filter((m) => m.role === "user"),
+    [messages]
+  );
 
   useEffect(() => {
     if (!isLoading) {
@@ -224,42 +230,34 @@ export default function AetrixChatWorkspace({
   const audioChunksRef = useRef<Blob[]>([]);
   const recordingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
+  const messagesPaneRef = useRef<HTMLElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const scrollKey = activeConversationId || "new";
+  const lastRestoredKeyRef = useRef<string | null>(null);
 
-  const addToast = (message: string, type: "success" | "info" | "error" = "info") => {
+  const addToast = useCallback((message: string, type: "success" | "info" | "error" = "info") => {
     const id = Date.now().toString() + "-" + Math.floor(Math.random() * 100000);
     setToasts((prev) => [...prev, { id, type, message }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 2800);
-  };
+  }, []);
 
   // Cleanup timers on unmount
   useEffect(() => {
     return () => {
-      if (streamTimerRef.current) clearInterval(streamTimerRef.current);
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
       if (recordingTimerRef.current) clearInterval(recordingTimerRef.current);
     };
   }, []);
 
-  // Load conversations
+  // Keep parent savedInputText synced for compatibility without resetting store draft
   useEffect(() => {
-    const key = `aetrix_conversations_${userEmail || "guest"}`;
-    try {
-      const stored = localStorage.getItem(key);
-      setConversations(stored ? JSON.parse(stored) : []);
-    } catch {
-      setConversations([]);
-    }
-  }, [userEmail]);
-
-  // Sync savedInputText from parent
-  useEffect(() => {
-    if (savedInputText !== undefined && savedInputText !== inputText) {
+    if (savedInputText && !inputText) {
       setInputText(savedInputText);
     }
-  }, [savedInputText]);
+  }, [savedInputText, inputText, setInputText]);
 
   // Auto-grow textarea height smoothly
   useEffect(() => {
@@ -269,10 +267,93 @@ export default function AetrixChatWorkspace({
     el.style.height = `${Math.min(el.scrollHeight, 132)}px`;
   }, [inputText]);
 
-  // Scroll to bottom on new messages
+  // Track user scroll position per conversation without triggering excessive re-renders
+  const handleMessagesScroll = useCallback(() => {
+    const el = messagesPaneRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    saveScrollPosition(scrollKey, el.scrollTop);
+    const nearBottom = distanceFromBottom < 140;
+    isNearBottomRef.current = nearBottom;
+    setShowScrollToBottom((prev) => {
+      const next = distanceFromBottom > 180;
+      return prev === next ? prev : next;
+    });
+  }, [scrollKey, saveScrollPosition, isNearBottomRef]);
+
+  // Restore exact scroll position when returning to Home from another tab or switching conversations
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, isLoading, streamingText]);
+    if (!isActive) return;
+    const el = messagesPaneRef.current;
+    if (!el) return;
+    const savedTop = getScrollPosition(scrollKey);
+    if (lastRestoredKeyRef.current !== scrollKey || savedTop !== undefined) {
+      lastRestoredKeyRef.current = scrollKey;
+      requestAnimationFrame(() => {
+        const pane = messagesPaneRef.current;
+        if (!pane) return;
+        if (savedTop !== undefined) {
+          pane.scrollTop = savedTop;
+          const dist = pane.scrollHeight - pane.scrollTop - pane.clientHeight;
+          isNearBottomRef.current = dist < 140;
+          setShowScrollToBottom(dist > 180);
+        } else if (messages.length > 0) {
+          pane.scrollTop = pane.scrollHeight;
+          isNearBottomRef.current = true;
+          setShowScrollToBottom(false);
+        } else {
+          pane.scrollTop = 0;
+          isNearBottomRef.current = true;
+          setShowScrollToBottom(false);
+        }
+      });
+    }
+  }, [isActive, scrollKey, getScrollPosition, isNearBottomRef]);
+
+  // Smart auto-scroll: follow new messages/streaming ONLY when the user is near the bottom
+  useEffect(() => {
+    if (!isActive) return;
+    const el = messagesPaneRef.current;
+    if (!el || !isNearBottomRef.current) return;
+    const isStreamingActive = activeGeneration?.status === "streaming";
+    el.scrollTo({
+      top: el.scrollHeight,
+      behavior: isStreamingActive ? "auto" : "smooth",
+    });
+    saveScrollPosition(scrollKey, el.scrollHeight);
+  }, [isActive, messages.length, isLoading, streamingText, activeGeneration?.status, scrollKey, saveScrollPosition, isNearBottomRef]);
+
+  const scrollToLatest = useCallback(() => {
+    const el = messagesPaneRef.current;
+    if (!el) return;
+    isNearBottomRef.current = true;
+    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    setShowScrollToBottom(false);
+  }, [isNearBottomRef]);
+
+  const jumpToQuestion = useCallback(
+    (msgId: string) => {
+      setSelectedQuestionId(msgId);
+      setHighlightedMsgId(msgId);
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+      highlightTimerRef.current = setTimeout(() => {
+        setHighlightedMsgId((curr) => (curr === msgId ? null : curr));
+      }, 1800);
+
+      if (typeof window !== "undefined" && window.innerWidth < 768) {
+        setIsSidebarOpen(false);
+      }
+
+      requestAnimationFrame(() => {
+        const target = document.getElementById(`message-container-${msgId}`);
+        if (target) {
+          target.scrollIntoView({ behavior: "smooth", block: "start" });
+          isNearBottomRef.current = false;
+        }
+      });
+    },
+    [setSelectedQuestionId, setIsSidebarOpen, isNearBottomRef]
+  );
 
   const handleInputChange = (text: string) => {
     setInputText(text);
@@ -291,48 +372,6 @@ export default function AetrixChatWorkspace({
     const mins = Math.floor(seconds / 60);
     const secs = seconds % 60;
     return `${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
-  };
-
-  const updateConversationStateAndStorage = (convId: string, title: string, newMessages: Message[]) => {
-    setConversations((prevList) => {
-      const existingIdx = prevList.findIndex((c) => c.id === convId);
-      let updatedList: Conversation[];
-      if (existingIdx !== -1) {
-        updatedList = [...prevList];
-        updatedList[existingIdx] = {
-          ...prevList[existingIdx],
-          title,
-          messages: newMessages,
-          updatedAt: Date.now(),
-        };
-      } else {
-        updatedList = [
-          { id: convId, title, messages: newMessages, updatedAt: Date.now() },
-          ...prevList,
-        ];
-      }
-      updatedList.sort((a, b) => b.updatedAt - a.updatedAt);
-
-      try {
-        localStorage.setItem(`aetrix_conversations_${userEmail || "guest"}`, JSON.stringify(updatedList));
-      } catch {
-        // ignore quota errors
-      }
-      return updatedList;
-    });
-  };
-
-  const finishStreamInstantly = (targetId?: string, fullContent?: string) => {
-    if (streamTimerRef.current) {
-      clearInterval(streamTimerRef.current);
-      streamTimerRef.current = null;
-    }
-    const idToComplete = targetId || streamingMessageId;
-    if (idToComplete && fullContent) {
-      setMessages((prev) => prev.map((m) => (m.id === idToComplete ? { ...m, content: fullContent } : m)));
-    }
-    setStreamingMessageId(null);
-    setStreamingText("");
   };
 
   // File & Image Uploads
@@ -446,7 +485,10 @@ export default function AetrixChatWorkspace({
             }
           }
           if (transcript.trim()) {
-            setInputText((prev) => (prev.trim() ? `${prev.trim()} ${transcript.trim()}` : transcript.trim()));
+            const current = inputText.trim();
+            const merged = current ? `${current} ${transcript.trim()}` : transcript.trim();
+            setInputText(merged);
+            onSaveInputText(merged);
           }
         };
         recognitionRef.current = recognition;
@@ -484,141 +526,41 @@ export default function AetrixChatWorkspace({
     else startVoiceRecording();
   };
 
-  // Send message with animated flow
+  // Delegate send & streaming to persistent app-level ChatStoreContext
   const handleSend = async (overridePrompt?: string) => {
     const textToSend = overridePrompt !== undefined ? overridePrompt : inputText;
     if (!textToSend.trim() && selectedImages.length === 0 && selectedAttachments.length === 0 && !recordedAudioUrl) {
       return;
     }
+    if (isActiveConvBusy) {
+      addToast("Waiting for current reply to finish...", "info");
+      return;
+    }
 
     setIsSendPulsing(true);
-    setTimeout(() => setIsSendPulsing(false), 550);
+    setTimeout(() => setIsSendPulsing(false), 450);
     setIsAttachMenuOpen(false);
 
     const userImages = selectedImages.map((img) => img.dataUrl);
     const userImageNames = selectedImages.map((img) => img.name);
     const userAttachments = selectedAttachments;
     const userVoiceNote = recordedAudioUrl || undefined;
-    const userImg = userImages[0];
-    const userImgName = userImageNames[0];
 
     setInputText("");
     onSaveInputText("");
     setSelectedImages([]);
     setSelectedAttachments([]);
     setRecordedAudioUrl(null);
+    setShowScrollToBottom(false);
 
-    const userMsg: Message = {
-      id: `user-${Date.now()}-${Math.floor(Math.random() * 100000)}`,
-      role: "user",
-      content: textToSend,
-      timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-      image: userImg,
-      imageName: userImgName,
+    await sendStoreMessage({
+      text: textToSend,
       images: userImages,
       imageNames: userImageNames,
       attachments: userAttachments,
       voiceNoteUrl: userVoiceNote,
-    };
-
-    let convId = activeConversationId;
-    let title = activeSessionTitle;
-
-    if (!convId) {
-      convId = `conv-${Date.now()}`;
-      if (textToSend.trim()) {
-        title = textToSend.trim().slice(0, 34) + (textToSend.trim().length > 34 ? "..." : "");
-      } else if (userImageNames[0]) {
-        title = `Image: ${userImageNames[0]}`;
-      } else if (userAttachments[0]) {
-        title = `File: ${userAttachments[0].name}`;
-      } else {
-        title = "Voice Note";
-      }
-      setActiveConversationId(convId);
-      setActiveSessionTitle(title);
-    }
-
-    const updatedUserMessages = [...messages, userMsg];
-    setMessages(updatedUserMessages);
-    updateConversationStateAndStorage(convId, title, updatedUserMessages);
-    setIsLoading(true);
-
-    try {
-      const response = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          messages: updatedUserMessages.map((m) => ({
-            role: m.role,
-            content: m.content,
-            image: m.image,
-            imageName: m.imageName,
-            images: m.images,
-            imageNames: m.imageNames,
-            attachments: m.attachments,
-            voiceNoteUrl: m.voiceNoteUrl,
-          })),
-          customSystemInstruction: activeFeature?.instruction,
-        }),
-      });
-
-      const { data, rawText } = await readJsonResponse(response);
-      if (!response.ok || !data?.text) {
-        throw new Error(
-          extractApiError(response, data, rawText, "Unable to get a response right now.")
-        );
-      }
-
-      const fullText: string = data.text;
-      const assistantId = `ai-${Date.now()}-${Math.floor(Math.random() * 100000)}`;
-      const assistantMsg: Message = {
-        id: assistantId,
-        role: "assistant",
-        content: fullText,
-        timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-      };
-
-      setMessages((prev) => [...prev, assistantMsg]);
-      setIsLoading(false);
-
-      if (streamTimerRef.current) clearInterval(streamTimerRef.current);
-      setStreamingMessageId(assistantId);
-      setStreamingText("");
-
-      let idx = 0;
-      const step = Math.max(8, Math.ceil(fullText.length / 22));
-      streamTimerRef.current = setInterval(() => {
-        idx = Math.min(idx + step, fullText.length);
-        setStreamingText(fullText.slice(0, idx));
-        if (idx >= fullText.length) {
-          if (streamTimerRef.current) {
-            clearInterval(streamTimerRef.current);
-            streamTimerRef.current = null;
-          }
-          setStreamingMessageId(null);
-          setStreamingText("");
-          setMessages((prev) => {
-            const updatedAll = prev.map((m) => (m.id === assistantId ? { ...m, content: fullText } : m));
-            updateConversationStateAndStorage(convId!, title, updatedAll);
-            return updatedAll;
-          });
-        }
-      }, 14);
-    } catch (err: any) {
-      const errorMsg: Message = {
-        id: `ai-err-${Date.now()}`,
-        role: "assistant",
-        content: `Could not reach Aetrix AI: ${err?.message || "Please try again in a moment."}`,
-        timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-      };
-      setMessages((prev) => {
-        const updatedAll = [...prev, errorMsg];
-        updateConversationStateAndStorage(convId!, title, updatedAll);
-        return updatedAll;
-      });
-      setIsLoading(false);
-    }
+      customSystemInstruction: activeFeature?.instruction,
+    });
   };
 
   // Long press & editing helpers
@@ -677,42 +619,18 @@ export default function AetrixChatWorkspace({
   };
 
   const loadRecentChat = (convId: string) => {
-    const conv = conversations.find((c) => c.id === convId);
-    if (!conv) return;
-    setActiveConversationId(conv.id);
-    setActiveSessionTitle(conv.title);
-    setMessages(conv.messages);
+    selectConversation(convId);
     setIsSidebarOpen(false);
   };
 
   const handleDeleteConversation = (convId: string) => {
-    setConversations((prevList) => {
-      const updated = prevList.filter((c) => c.id !== convId);
-      try {
-        localStorage.setItem(`aetrix_conversations_${userEmail || "guest"}`, JSON.stringify(updated));
-      } catch {}
-      return updated;
-    });
-    if (activeConversationId === convId) {
-      setMessages([]);
-      setActiveConversationId(null);
-      setActiveSessionTitle("New Chat");
-    }
+    deleteConversation(convId);
     addToast("Chat deleted", "info");
   };
 
   const handleRenameSave = () => {
     if (!selectedConvForMenu || !renameTitle.trim()) return;
-    const convId = selectedConvForMenu.id;
-    const nextTitle = renameTitle.trim();
-    setConversations((prev) => {
-      const updated = prev.map((c) => (c.id === convId ? { ...c, title: nextTitle, updatedAt: Date.now() } : c));
-      try {
-        localStorage.setItem(`aetrix_conversations_${userEmail || "guest"}`, JSON.stringify(updated));
-      } catch {}
-      return updated;
-    });
-    if (activeConversationId === convId) setActiveSessionTitle(nextTitle);
+    renameConversation(selectedConvForMenu.id, renameTitle);
     setIsRenameOpen(false);
     setSelectedConvForMenu(null);
     addToast("Chat renamed", "success");
@@ -720,37 +638,20 @@ export default function AetrixChatWorkspace({
 
   const handleSaveEditMessage = () => {
     if (!selectedMsgForMenu) return;
-    const updated = messages.map((m) => (m.id === selectedMsgForMenu.id ? { ...m, content: editingMsgContent } : m));
-    setMessages(updated);
-    if (activeConversationId) updateConversationStateAndStorage(activeConversationId, activeSessionTitle, updated);
+    updateMessageContent(selectedMsgForMenu.id, editingMsgContent);
     setIsEditingMsg(false);
     setSelectedMsgForMenu(null);
     addToast("Message updated", "success");
   };
 
   const handleClearAllChats = () => {
-    setConversations([]);
-    try {
-      localStorage.setItem(`aetrix_conversations_${userEmail || "guest"}`, JSON.stringify([]));
-    } catch {}
-    setMessages([]);
-    setActiveConversationId(null);
-    setActiveSessionTitle("New Chat");
+    clearAllConversations();
     setShowClearAllConfirm(false);
     addToast("All chats cleared", "success");
   };
 
   const resetToEmptyState = () => {
-    if (streamTimerRef.current) {
-      clearInterval(streamTimerRef.current);
-      streamTimerRef.current = null;
-    }
-    setStreamingMessageId(null);
-    setStreamingText("");
-    setMessages([]);
-    setActiveSessionTitle("New Chat");
-    setActiveConversationId(null);
-    setIsSidebarOpen(false);
+    startNewChat();
   };
 
   const copyToClipboard = (text: string) => {
@@ -768,13 +669,13 @@ export default function AetrixChatWorkspace({
     }
   };
 
-  // Dual-theme markdown renderer
+  // Dark-theme markdown renderer (ChatGPT-style full-width text + card containers for code/diagrams/tables)
   const parseInline = (text: string) => {
     const parts = text.split(/(\*\*.*?\*\*|`.*?`)/g);
     return parts.map((part, i) => {
       if (part.startsWith("**") && part.endsWith("**")) {
         return (
-          <strong key={i} className="font-semibold text-[#181C23] dark:text-white">
+          <strong key={i} className="font-semibold text-white">
             {part.slice(2, -2)}
           </strong>
         );
@@ -783,7 +684,7 @@ export default function AetrixChatWorkspace({
         return (
           <code
             key={i}
-            className="bg-[#EBEDF8] dark:bg-[#262A32] text-[#005AB3] dark:text-[#AAC7FF] px-1.5 py-0.5 rounded font-mono text-xs"
+            className="bg-[#1C2027] text-[#AAC7FF] border border-[#31353D]/70 px-1.5 py-0.5 rounded-md font-mono text-[13.5px] sm:text-[14px]"
           >
             {part.slice(1, -1)}
           </code>
@@ -795,53 +696,163 @@ export default function AetrixChatWorkspace({
 
   const renderMarkdown = (text: string) => {
     const lines = text.split("\n");
-    return lines.map((line, idx) => {
+    const elements: React.ReactNode[] = [];
+    let i = 0;
+
+    while (i < lines.length) {
+      const line = lines[i];
+
+      // Fenced code blocks / ASCII diagrams / flowcharts — rendered as full-width cards
+      if (line.trim().startsWith("```")) {
+        const lang = line.trim().slice(3).trim();
+        const codeLines: string[] = [];
+        i++;
+        while (i < lines.length && !lines[i].trim().startsWith("```")) {
+          codeLines.push(lines[i]);
+          i++;
+        }
+        const codeText = codeLines.join("\n");
+        const looksLikeDiagram =
+          !lang &&
+          /[│├└┌┐┘─▼▲►◄→←↓↑+\-|>]{3,}|-->|->|\[[^\]]+\]/.test(codeText);
+        const blockLabel = lang || (looksLikeDiagram ? "flowchart" : "code");
+
+        elements.push(
+          <div
+            key={`code-${i}`}
+            className="-mx-4 sm:-mx-6 my-3.5 bg-[#0B0E15] border-y border-[#31353D]/45 overflow-hidden"
+          >
+            <div className="flex items-center justify-between px-4 sm:px-6 py-2 bg-[#141821]">
+              <span className="text-[11.5px] font-mono uppercase tracking-wider text-[#9BA3B4] font-medium">
+                {blockLabel}
+              </span>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  copyToClipboard(codeText);
+                }}
+                className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#C0C6D6] hover:text-white transition-colors cursor-pointer"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>Copy</span>
+              </button>
+            </div>
+            <pre className="px-4 sm:px-6 py-3.5 overflow-x-auto text-[13.5px] sm:text-[14px] leading-[1.6] font-mono text-[#E8EAF2] select-text">
+              <code>{codeText}</code>
+            </pre>
+          </div>
+        );
+        i++;
+        continue;
+      }
+
+      // Markdown tables — rendered as full-width cards
+      if (
+        line.trim().startsWith("|") &&
+        line.trim().endsWith("|") &&
+        i + 1 < lines.length &&
+        /^\|[\s:|-]+\|$/.test(lines[i + 1].trim())
+      ) {
+        const headerCells = line
+          .trim()
+          .slice(1, -1)
+          .split("|")
+          .map((c) => c.trim());
+        i += 2; // skip header + separator
+        const rows: string[][] = [];
+        while (i < lines.length && lines[i].trim().startsWith("|") && lines[i].trim().endsWith("|")) {
+          rows.push(
+            lines[i]
+              .trim()
+              .slice(1, -1)
+              .split("|")
+              .map((c) => c.trim())
+          );
+          i++;
+        }
+        elements.push(
+          <div
+            key={`table-${i}`}
+            className="-mx-4 sm:-mx-6 px-4 sm:px-6 my-3.5 overflow-x-auto border-y border-[#31353D]/45 bg-[#0D1119]/60"
+          >
+            <table className="w-full text-left text-[14px] sm:text-[14.5px] border-collapse">
+              <thead className="text-white border-b border-[#31353D]/80">
+                <tr>
+                  {headerCells.map((cell, ci) => (
+                    <th
+                      key={ci}
+                      className="pr-5 py-3 font-semibold whitespace-nowrap"
+                    >
+                      {parseInline(cell)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#31353D]/50">
+                {rows.map((row, ri) => (
+                  <tr key={ri}>
+                    {row.map((cell, ci) => (
+                      <td key={ci} className="pr-5 py-3 text-[#D2D6E2] align-top leading-relaxed">
+                        {parseInline(cell)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        );
+        continue;
+      }
+
       if (line.startsWith("### ")) {
-        return (
-          <h3 key={idx} className="text-[#181C23] dark:text-[#E0E2ED] text-[15px] font-semibold mt-3 mb-1.5 font-display">
-            {line.substring(4)}
+        elements.push(
+          <h3 key={i} className="text-white text-[16.5px] sm:text-[17.5px] font-semibold mt-5 mb-1.5 font-display tracking-tight">
+            {parseInline(line.substring(4))}
           </h3>
         );
-      }
-      if (line.startsWith("## ")) {
-        return (
-          <h2 key={idx} className="text-[#181C23] dark:text-[#E0E2ED] text-base font-semibold mt-4 mb-2 border-b border-[#E0E2ED] dark:border-[#31353D] pb-1 font-display">
-            {line.substring(3)}
+      } else if (line.startsWith("## ")) {
+        elements.push(
+          <h2 key={i} className="text-white text-[18.5px] sm:text-[19.5px] font-semibold mt-6 mb-2 border-b border-[#31353D]/80 pb-1.5 font-display tracking-tight">
+            {parseInline(line.substring(3))}
           </h2>
         );
-      }
-      if (line.startsWith("# ")) {
-        return (
-          <h1 key={idx} className="text-[#181C23] dark:text-[#E0E2ED] text-lg font-semibold mt-4 mb-2 font-display">
-            {line.substring(2)}
+      } else if (line.startsWith("# ")) {
+        elements.push(
+          <h1 key={i} className="text-white text-[20px] sm:text-[22px] font-semibold mt-6 mb-2 font-display tracking-tight">
+            {parseInline(line.substring(2))}
           </h1>
         );
-      }
-      if (line.trim().startsWith("* ") || line.trim().startsWith("- ")) {
-        return (
-          <div key={idx} className="flex items-start gap-2 my-1 pl-1 text-[#181C23] dark:text-[#E0E2ED] text-sm leading-relaxed">
-            <span className="text-[#0A84FF] mt-0.5 shrink-0 font-bold">•</span>
-            <span>{parseInline(line.trim().substring(2))}</span>
+      } else if (line.trim().startsWith("* ") || line.trim().startsWith("- ")) {
+        elements.push(
+          <div key={i} className="flex items-start gap-2.5 my-1.5 pl-1 text-[#E8EAF2] text-[15.5px] sm:text-[16px] leading-[1.7]">
+            <span className="text-[#0A84FF] mt-1 shrink-0 font-bold text-[15px]">•</span>
+            <span className="flex-1 min-w-0">{parseInline(line.trim().substring(2))}</span>
           </div>
         );
-      }
-      if (/^\d+\.\s/.test(line.trim())) {
+      } else if (/^\d+\.\s/.test(line.trim())) {
         const num = line.trim().match(/^\d+/)?.[0];
         const rest = line.trim().replace(/^\d+\.\s/, "");
-        return (
-          <div key={idx} className="flex items-start gap-2 my-1 pl-1 text-[#181C23] dark:text-[#E0E2ED] text-sm leading-relaxed">
-            <span className="text-[#0A84FF] font-semibold text-xs mt-0.5 tabular-nums">{num}.</span>
-            <span>{parseInline(rest)}</span>
+        elements.push(
+          <div key={i} className="flex items-start gap-2.5 my-1.5 pl-1 text-[#E8EAF2] text-[15.5px] sm:text-[16px] leading-[1.7]">
+            <span className="text-[#0A84FF] font-semibold text-[14.5px] mt-0.5 tabular-nums shrink-0">{num}.</span>
+            <span className="flex-1 min-w-0">{parseInline(rest)}</span>
           </div>
         );
+      } else if (line.trim() === "") {
+        elements.push(<div key={i} className="h-2" />);
+      } else {
+        elements.push(
+          <p key={i} className="text-[#E8EAF2] text-[15.5px] sm:text-[16px] leading-[1.7] my-1 font-sans select-text whitespace-pre-wrap">
+            {parseInline(line)}
+          </p>
+        );
       }
-      if (line.trim() === "") return <div key={idx} className="h-1.5" />;
-      return (
-        <p key={idx} className="text-[#181C23] dark:text-[#E0E2ED] text-sm leading-relaxed my-0.5 font-sans select-text whitespace-pre-wrap">
-          {parseInline(line)}
-        </p>
-      );
-    });
+      i++;
+    }
+
+    return elements;
   };
 
   const hasComposerContent =
@@ -970,6 +981,49 @@ export default function AetrixChatWorkspace({
 
                 <div className="h-px bg-[#31353D]" />
 
+                {/* Chat Questions Navigation (jumps directly to any prompt in this chat) */}
+                {userQuestions.length > 0 && (
+                  <div className="flex flex-col max-h-[38%] min-h-0" id="sidebar-questions-section">
+                    <div className="flex items-center justify-between px-2 mb-1.5">
+                      <span className="text-[11px] font-medium uppercase tracking-wider text-[#8B91A0]">
+                        Questions ({userQuestions.length})
+                      </span>
+                    </div>
+                    <div className="overflow-y-auto flex flex-col gap-1 pr-1" id="sidebar-questions-list">
+                      {userQuestions.map((q, idx) => {
+                        const isSelectedQ = selectedQuestionId === q.id;
+                        const label =
+                          q.content.trim() ||
+                          (q.imageNames?.[0] ? `Image: ${q.imageNames[0]}` : "Attached media");
+                        return (
+                          <button
+                            key={q.id}
+                            type="button"
+                            onClick={() => jumpToQuestion(q.id)}
+                            className={`flex items-start gap-2 w-full text-left px-2.5 py-2 rounded-xl text-xs transition-colors cursor-pointer border ${
+                              isSelectedQ
+                                ? "bg-[#0A84FF]/15 border-[#0A84FF]/45 text-[#AAC7FF] font-medium"
+                                : "bg-transparent border-transparent text-[#C0C6D6] hover:bg-[#262A32] hover:text-white"
+                            }`}
+                          >
+                            <span
+                              className={`text-[10.5px] font-semibold tabular-nums shrink-0 mt-0.5 ${
+                                isSelectedQ ? "text-[#0A84FF]" : "text-[#8B91A0]"
+                              }`}
+                            >
+                              {idx + 1}.
+                            </span>
+                            <span className="line-clamp-2 leading-snug flex-1 min-w-0">
+                              {label}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="h-px bg-[#31353D] mt-2.5" />
+                  </div>
+                )}
+
                 {/* History / Recent Chats */}
                 <div className="flex flex-col flex-1 min-h-0">
                   <div className="flex items-center justify-between px-2 mb-1.5">
@@ -993,7 +1047,8 @@ export default function AetrixChatWorkspace({
                       </p>
                     ) : (
                       filteredConversations.map((conv) => {
-                        const isActive = activeConversationId === conv.id;
+                        const isActiveConv = activeConversationId === conv.id;
+                        const isGeneratingBg = Boolean(inFlightByConv[conv.id]);
                         return (
                           <div
                             key={conv.id}
@@ -1016,12 +1071,20 @@ export default function AetrixChatWorkspace({
                               setIsConvMenuOpen(true);
                             }}
                             className={`group flex items-center justify-between px-3 py-2 rounded-xl text-xs cursor-pointer transition-colors ${
-                              isActive
+                              isActiveConv
                                 ? "bg-[#264778]/60 text-[#AAC7FF] font-medium"
                                 : "text-[#C0C6D6] hover:bg-[#262A32] hover:text-white"
                             }`}
                           >
-                            <span className="truncate flex-1 pr-2">{conv.title}</span>
+                            <div className="flex items-center gap-2 min-w-0 flex-1 pr-2">
+                              {isGeneratingBg && (
+                                <span
+                                  className="w-2 h-2 rounded-full bg-[#0A84FF] animate-pulse shrink-0"
+                                  title="Generating response"
+                                />
+                              )}
+                              <span className="truncate">{conv.title}</span>
+                            </div>
                             <button
                               type="button"
                               onClick={(e) => {
@@ -1046,25 +1109,31 @@ export default function AetrixChatWorkspace({
         )}
       </AnimatePresence>
 
-      {/* Main Home Content Area (Matches provided HTML mockup closely + responsive desktop width) */}
-      <div className="flex-1 flex flex-col min-h-0 w-full relative overflow-hidden bg-white dark:bg-[#10131B] transition-colors duration-200">
-        {/* Soft atmospheric blue glow behind hero greeting */}
+      {/* Main Home Content Area — full-screen seamless dark canvas */}
+      <div className="flex-1 flex flex-col min-h-0 w-full relative overflow-hidden bg-[#10131B] transition-colors duration-200">
+        {/* Soft atmospheric blue glow ONLY on empty greeting screen */}
         <div
-          className={`absolute inset-x-0 top-0 pointer-events-none transition-opacity duration-500 z-0 ${
-            messages.length === 0 ? "h-[65%] opacity-100 aetrix-sky-bloom" : "h-[30%] opacity-40 aetrix-sky-soft"
+          className={`absolute inset-x-0 top-0 pointer-events-none transition-opacity duration-300 z-0 ${
+            messages.length === 0 && !activeGeneration
+              ? "h-[65%] opacity-100 aetrix-sky-bloom"
+              : "h-0 opacity-0"
           }`}
         />
 
-        {/* Top Bar — Menu left, New Chat right */}
-        <header className="w-full max-w-4xl mx-auto flex items-center justify-between px-5 pt-4 pb-2 relative z-20 shrink-0">
+        {/* Top Bar — Floating Menu left, New Chat right (no cards, compact during chat) */}
+        <header
+          className={`w-full flex items-center justify-between px-4 sm:px-6 relative z-20 shrink-0 ${
+            messages.length === 0 && !activeGeneration ? "pt-4 pb-2" : "pt-2 pb-1"
+          }`}
+        >
           <button
             type="button"
             onClick={() => setIsSidebarOpen(true)}
             aria-label="Open menu"
             id="home-menu-btn"
-            className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-[#1C2027] text-[#E0E2ED] border border-[#31353D] transition-colors duration-150 hover:bg-[#262A32] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF] cursor-pointer"
+            className="inline-flex items-center justify-center p-2 -ml-2 bg-transparent border-0 text-[#E0E2ED] hover:text-white active:scale-95 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF] rounded-lg cursor-pointer"
           >
-            <AlignLeft className="w-[18px] h-[18px]" strokeWidth={1.8} />
+            <AlignLeft className="w-6 h-6" strokeWidth={2} />
           </button>
 
           <button
@@ -1073,19 +1142,23 @@ export default function AetrixChatWorkspace({
             aria-label="New chat"
             title="New chat"
             id="home-new-chat-btn"
-            className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-[#1C2027] text-[#E0E2ED] border border-[#31353D] transition-colors duration-150 hover:bg-[#262A32] hover:border-[#0A84FF]/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF] cursor-pointer"
+            className="inline-flex items-center justify-center p-2 -mr-2 bg-transparent border-0 text-[#E0E2ED] hover:text-white active:scale-95 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A84FF] rounded-lg cursor-pointer"
           >
-            <SquarePen className="w-[18px] h-[18px]" strokeWidth={1.8} />
+            <SquarePen className="w-[22px] h-[22px]" strokeWidth={2} />
           </button>
         </header>
 
-        {/* Scrollable Chat / Centered Greeting Area */}
+        {/* Scrollable Chat / Centered Greeting Area — full width from the top */}
         <main
-          className="flex-1 min-h-0 overflow-y-auto px-5 py-3 flex flex-col relative z-10 w-full max-w-4xl mx-auto"
+          ref={messagesPaneRef}
+          onScroll={handleMessagesScroll}
+          className={`flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain scroll-smooth px-4 sm:px-6 flex flex-col relative z-10 w-full ${
+            messages.length === 0 && !activeGeneration ? "py-3" : "pt-1 pb-2"
+          }`}
           id="aetrix-messages-pane"
         >
           <AnimatePresence mode="wait">
-            {messages.length === 0 ? (
+            {messages.length === 0 && !activeGeneration ? (
               <motion.section
                 key="greeting-section"
                 id="greeting-section"
@@ -1097,43 +1170,49 @@ export default function AetrixChatWorkspace({
               >
                 <AetrixCloudAvatar size={118} mood="greeting" tint="blue" floating={true} />
                 <div className="space-y-1.5 mt-1">
-                  <h1 className="font-display text-[26px] sm:text-[32px] font-normal tracking-tight text-[#181C23] dark:text-[#E0E2ED] text-balance leading-tight">
+                  <h1 className="font-display text-[26px] sm:text-[32px] font-normal tracking-tight text-[#E0E2ED] text-balance leading-tight">
                     {getWeekdayGreeting()}
                   </h1>
-                  <p className="font-sans text-[15px] sm:text-base text-[#5B5E67] dark:text-[#C0C6D6] text-pretty">
+                  <p className="font-sans text-[15px] sm:text-base text-[#C0C6D6] text-pretty">
                     What&apos;s on your mind today?
                   </p>
                 </div>
               </motion.section>
             ) : (
               <motion.section
-                key="chat-thread"
+                key={activeConversationId || "active-thread"}
                 id="chat-thread"
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
-                transition={{ duration: 0.2 }}
-                className="flex-1 flex flex-col gap-3.5 py-2 pb-4 max-w-3xl w-full mx-auto"
+                transition={{ duration: 0.16 }}
+                className="flex-1 flex flex-col gap-5 pt-1 pb-8 w-full"
               >
                 {messages.map((msg) => {
                   const isUser = msg.role === "user";
                   const isStreamingThis = !isUser && msg.id === streamingMessageId;
+                  const isHighlighted = highlightedMsgId === msg.id;
 
                   return (
                     <motion.div
                       key={msg.id}
-                      initial={{ opacity: 0, y: 14, scale: 0.985 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      transition={{ duration: 0.28, ease: [0.2, 0, 0, 1] }}
-                      className={`flex gap-2.5 w-full ${isUser ? "justify-end" : "justify-start"}`}
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.2, ease: [0.2, 0, 0, 1] }}
+                      className={`flex flex-col w-full scroll-mt-2 transition-colors duration-300 ${
+                        isUser ? "items-end" : "items-start"
+                      } ${isHighlighted ? "bg-[#0A84FF]/8 -mx-4 px-4 sm:-mx-6 sm:px-6 py-2" : ""}`}
                       id={`message-container-${msg.id}`}
                     >
                       {!isUser && (
-                        <div className="w-8 h-8 rounded-full bg-[#EBEDF8] dark:bg-[#1C2027] flex items-center justify-center shrink-0 mt-0.5">
-                          <AetrixCloudMark className="w-5 h-4" variant="blue" />
+                        <div className="flex items-center gap-1.5 mb-1.5">
+                          <AetrixCloudMark className="w-4 h-3.5 shrink-0" variant="blue" />
+                          <span className="text-[12px] font-medium text-[#9BA3B4] tracking-wide">
+                            Aetrix AI
+                          </span>
                         </div>
                       )}
 
-                      <div className={isUser ? "max-w-[82%] sm:max-w-[70%]" : "flex-1 min-w-0 max-w-[88%]"}>
+                      <div className={isUser ? "max-w-[84%] sm:max-w-[72%]" : "w-full min-w-0"}>
                         <div
                           onMouseDown={() => handleMessagePressStart(msg)}
                           onMouseUp={handleMessagePressEnd}
@@ -1147,14 +1226,12 @@ export default function AetrixChatWorkspace({
                             setSelectedMsgForMenu(msg);
                             setIsMessageMenuOpen(true);
                           }}
-                          className={`break-words cursor-pointer transition-colors ${
+                          className={`break-words transition-colors ${
                             isUser
-                              ? "rounded-2xl rounded-br-md bg-[#141416] dark:bg-[#0A84FF] text-white px-4 py-2.5 text-sm"
-                              : "rounded-2xl rounded-tl-md bg-[#F4F5F7] dark:bg-[#181C23] text-[#181C23] dark:text-[#E0E2ED] border border-[#E0E2ED] dark:border-[#31353D] px-4 py-3 text-sm"
+                              ? "rounded-2xl rounded-br-md bg-[#0A84FF] text-white px-4 py-2.5 text-[15px] leading-relaxed cursor-pointer"
+                              : "w-full bg-transparent border-0 p-0 text-[#E8EAF2] text-[15.5px] sm:text-[16px]"
                           }`}
                         >
-                          {isStreamingThis && null}
-
                           {msg.images && msg.images.length > 0 && (
                             <div className={`grid gap-2 mb-2.5 ${msg.images.length === 1 ? "grid-cols-1 max-w-xs" : "grid-cols-2"}`}>
                               {msg.images.map((url, idx) => (
@@ -1163,7 +1240,7 @@ export default function AetrixChatWorkspace({
                                   src={url}
                                   alt={msg.imageNames?.[idx] || "Uploaded image"}
                                   referrerPolicy="no-referrer"
-                                  className="rounded-xl w-full max-h-60 object-cover border border-[#E0E2ED] dark:border-[#31353D]"
+                                  className="rounded-xl w-full max-h-60 object-cover border border-[#31353D]"
                                 />
                               ))}
                             </div>
@@ -1179,7 +1256,7 @@ export default function AetrixChatWorkspace({
                                   className={`flex items-center gap-2.5 p-2.5 rounded-xl text-xs border ${
                                     isUser
                                       ? "bg-white/10 border-white/15 text-white"
-                                      : "bg-white dark:bg-[#1C2027] border-[#E0E2ED] dark:border-[#31353D] text-[#181C23] dark:text-[#E0E2ED]"
+                                      : "bg-[#1C2027] border-[#31353D] text-[#E0E2ED]"
                                   }`}
                                 >
                                   <FileText className="w-4 h-4 shrink-0" />
@@ -1194,14 +1271,14 @@ export default function AetrixChatWorkspace({
                             <audio src={msg.voiceNoteUrl} controls className="h-8 mb-2 max-w-full" />
                           )}
 
-                          <div className={isUser ? "whitespace-pre-wrap leading-relaxed" : "space-y-1.5"}>
+                          <div className={isUser ? "whitespace-pre-wrap leading-relaxed" : "w-full space-y-1"}>
                             {isUser
                               ? msg.content
                               : isStreamingThis
                               ? (
                                 <>
                                   {renderMarkdown(streamingText || "...")}
-                                  <span className="inline-block w-1.5 h-3.5 ml-1 bg-[#0A84FF] rounded-sm animate-pulse align-middle" />
+                                  <span className="inline-block w-2 h-4 ml-1 bg-[#0A84FF] rounded-sm animate-pulse align-middle" />
                                 </>
                               )
                               : renderMarkdown(msg.content)}
@@ -1209,38 +1286,38 @@ export default function AetrixChatWorkspace({
                         </div>
 
                         {!isUser && !isStreamingThis && (
-                          <div className="flex items-center gap-0.5 px-1 mt-1 text-[#5B5E67] dark:text-[#8B91A0]">
+                          <div className="flex items-center gap-1 mt-2.5 -ml-1.5 text-[#8B91A0]">
                             <button
                               type="button"
                               onClick={() => copyToClipboard(msg.content)}
-                              className="p-1.5 rounded-lg hover:bg-[#F4F5F7] dark:hover:bg-[#1C2027] hover:text-[#181C23] dark:hover:text-white cursor-pointer transition-colors"
+                              className="p-2 rounded-lg hover:bg-[#1C2027] hover:text-white cursor-pointer transition-colors"
                               aria-label="Copy response"
                             >
-                              <Copy className="w-3.5 h-3.5" />
+                              <Copy className="w-4 h-4" />
                             </button>
                             <button
                               type="button"
                               onClick={() => speakText(msg.content)}
-                              className="p-1.5 rounded-lg hover:bg-[#F4F5F7] dark:hover:bg-[#1C2027] hover:text-[#181C23] dark:hover:text-white cursor-pointer transition-colors"
+                              className="p-2 rounded-lg hover:bg-[#1C2027] hover:text-white cursor-pointer transition-colors"
                               aria-label="Read aloud"
                             >
-                              <Volume2 className="w-3.5 h-3.5" />
+                              <Volume2 className="w-4 h-4" />
                             </button>
                             <button
                               type="button"
                               onClick={() => addToast("Marked helpful", "success")}
-                              className="p-1.5 rounded-lg hover:bg-[#F4F5F7] dark:hover:bg-[#1C2027] hover:text-[#0A84FF] cursor-pointer transition-colors"
+                              className="p-2 rounded-lg hover:bg-[#1C2027] hover:text-[#0A84FF] cursor-pointer transition-colors"
                               aria-label="Helpful"
                             >
-                              <ThumbsUp className="w-3.5 h-3.5" />
+                              <ThumbsUp className="w-4 h-4" />
                             </button>
                             <button
                               type="button"
                               onClick={() => addToast("Feedback noted", "info")}
-                              className="p-1.5 rounded-lg hover:bg-[#F4F5F7] dark:hover:bg-[#1C2027] hover:text-rose-500 cursor-pointer transition-colors"
+                              className="p-2 rounded-lg hover:bg-[#1C2027] hover:text-rose-400 cursor-pointer transition-colors"
                               aria-label="Not helpful"
                             >
-                              <ThumbsDown className="w-3.5 h-3.5" />
+                              <ThumbsDown className="w-4 h-4" />
                             </button>
                           </div>
                         )}
@@ -1249,36 +1326,57 @@ export default function AetrixChatWorkspace({
                   );
                 })}
 
+                {/* Live Streaming AI Response rendered straight from app-level store */}
+                {activeGeneration?.status === "streaming" && (
+                  <motion.div
+                    key={activeGeneration.assistantMessageId}
+                    id={`message-container-${activeGeneration.assistantMessageId}`}
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.16 }}
+                    className="flex flex-col items-start w-full"
+                  >
+                    <div className="flex items-center gap-1.5 mb-1.5">
+                      <AetrixCloudMark className="w-4 h-3.5 shrink-0" variant="blue" />
+                      <span className="text-[12px] font-medium text-[#9BA3B4] tracking-wide">
+                        Aetrix AI
+                      </span>
+                    </div>
+                    <div className="w-full min-w-0 bg-transparent border-0 p-0 text-[#E8EAF2] text-[15.5px] sm:text-[16px]">
+                      <div className="w-full space-y-1">
+                        {renderMarkdown(streamingText || "")}
+                        <span className="inline-block w-2 h-4 ml-1 bg-[#0A84FF] rounded-sm animate-pulse align-middle" />
+                      </div>
+                    </div>
+                  </motion.div>
+                )}
+
                 {isLoading && (
                   <motion.div
                     key="thinking"
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
-                    className="flex items-center gap-2.5 py-2 pl-1"
+                    className="flex items-center gap-2.5 py-2"
                     id="ai-loading-dots"
                   >
-                    <div className="w-8 h-8 rounded-full bg-[#1C2027] flex items-center justify-center shrink-0">
-                      <AetrixCloudMark className="w-5 h-4" variant="blue" />
+                    <AetrixCloudMark className="w-4 h-3.5 shrink-0" variant="blue" />
+                    <div className="flex items-center gap-1" aria-label="Thinking">
+                      <span
+                        className="w-2 h-2 rounded-full bg-[#0A84FF] animate-bounce"
+                        style={{ animationDelay: "0ms", animationDuration: "0.9s" }}
+                      />
+                      <span
+                        className="w-2 h-2 rounded-full bg-[#0A84FF] animate-bounce"
+                        style={{ animationDelay: "150ms", animationDuration: "0.9s" }}
+                      />
+                      <span
+                        className="w-2 h-2 rounded-full bg-[#0A84FF] animate-bounce"
+                        style={{ animationDelay: "300ms", animationDuration: "0.9s" }}
+                      />
                     </div>
-                    <div className="flex items-center gap-2.5 px-3.5 py-2 rounded-full bg-[#181C23] border border-[#31353D]/80">
-                      <div className="flex items-center gap-1" aria-label="Thinking">
-                        <span
-                          className="w-2 h-2 rounded-full bg-[#0A84FF] animate-bounce"
-                          style={{ animationDelay: "0ms", animationDuration: "0.9s" }}
-                        />
-                        <span
-                          className="w-2 h-2 rounded-full bg-[#0A84FF] animate-bounce"
-                          style={{ animationDelay: "150ms", animationDuration: "0.9s" }}
-                        />
-                        <span
-                          className="w-2 h-2 rounded-full bg-[#0A84FF] animate-bounce"
-                          style={{ animationDelay: "300ms", animationDuration: "0.9s" }}
-                        />
-                      </div>
-                      <span className="text-xs font-medium text-[#C0C6D6]">
-                        {THINKING_STEPS[thinkingStep]}
-                      </span>
-                    </div>
+                    <span className="text-xs font-medium text-[#9BA3B4]">
+                      {THINKING_STEPS[thinkingStep]}
+                    </span>
                   </motion.div>
                 )}
                 <div ref={messagesEndRef} />
@@ -1286,6 +1384,25 @@ export default function AetrixChatWorkspace({
             )}
           </AnimatePresence>
         </main>
+
+        {/* Floating Jump-to-Latest Button (shown when user scrolls up) */}
+        <AnimatePresence>
+          {showScrollToBottom && messages.length > 0 && (
+            <motion.button
+              type="button"
+              initial={{ opacity: 0, y: 10, scale: 0.92 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 8, scale: 0.92 }}
+              transition={{ duration: 0.16 }}
+              onClick={scrollToLatest}
+              aria-label="Scroll to latest message"
+              id="scroll-to-latest-btn"
+              className="fixed left-1/2 -translate-x-1/2 bottom-[140px] z-30 w-9 h-9 rounded-full bg-[#1C2027]/95 border border-[#31353D] text-[#E0E2ED] hover:text-white hover:border-[#0A84FF]/60 shadow-[0_6px_20px_rgba(0,0,0,0.45)] flex items-center justify-center backdrop-blur-md cursor-pointer transition-colors"
+            >
+              <ArrowDown className="w-4 h-4" />
+            </motion.button>
+          )}
+        </AnimatePresence>
 
         {/* Bottom Prompt Bar (Matches HTML mockup closely) */}
         <footer className="w-full max-w-3xl mx-auto px-5 pt-1 pb-2.5 relative z-20 shrink-0">
@@ -1533,7 +1650,12 @@ export default function AetrixChatWorkspace({
                 type="submit"
                 id="send-message-btn"
                 aria-label="Send message"
-                className="w-9 h-9 rounded-full bg-[#0A84FF] hover:bg-[#0073E0] text-white flex items-center justify-center shrink-0 transition-transform active:scale-95 cursor-pointer"
+                disabled={isActiveConvBusy}
+                className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-all ${
+                  isActiveConvBusy
+                    ? "bg-[#262A32] text-[#8B91A0] cursor-not-allowed"
+                    : "bg-[#0A84FF] hover:bg-[#0073E0] text-white active:scale-95 cursor-pointer"
+                }`}
               >
                 <ArrowUp className="w-[18px] h-[18px]" strokeWidth={2.2} />
               </button>
@@ -1545,7 +1667,7 @@ export default function AetrixChatWorkspace({
                 className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
                   isRecording
                     ? "bg-rose-500 text-white"
-                    : "text-[#181C23] dark:text-[#E0E2ED] hover:bg-[#EBEDF8] dark:hover:bg-[#262A32]"
+                    : "text-[#E0E2ED] hover:bg-[#262A32]"
                 }`}
               >
                 <Mic className="w-[19px] h-[19px]" strokeWidth={1.8} />
@@ -1560,7 +1682,8 @@ export default function AetrixChatWorkspace({
         activeTab="home"
         onSelectTab={(tab) => {
           if (tab === "home") {
-            resetToEmptyState();
+            // Preserve the current conversation, scroll position, and draft state
+            return;
           } else if (tab === "cloud") {
             onOpenCloud?.();
           } else if (tab === "library") {

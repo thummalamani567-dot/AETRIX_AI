@@ -19,6 +19,7 @@ import AetrixProjects from "./components/AetrixProjects";
 import AetrixLibrary from "./components/AetrixLibrary";
 import Toast, { ToastMessage } from "./components/Toast";
 import { ThemeProvider } from "./context/ThemeContext";
+import { ChatStoreProvider } from "./context/ChatStoreContext";
 import { getSupabase, isSupabaseConfigured } from "./supabase";
 import {
   auth as fbAuth,
@@ -203,6 +204,17 @@ function AppShell() {
 
   const [savedInputText, setSavedInputText] = useState("");
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [hasVisitedCloud, setHasVisitedCloud] = useState(
+    () => window.location.pathname === "/cloud"
+  );
+  const [hasVisitedLibrary, setHasVisitedLibrary] = useState(
+    () => window.location.pathname === "/library"
+  );
+
+  useEffect(() => {
+    if (currentPath === "/cloud") setHasVisitedCloud(true);
+    if (currentPath === "/library") setHasVisitedLibrary(true);
+  }, [currentPath]);
 
   const addToast = (message: string, type: "success" | "error" | "info" = "info") => {
     const id = Date.now().toString() + "-" + Math.floor(Math.random() * 1000000);
@@ -357,34 +369,17 @@ function AppShell() {
   }
 
   const toastContainer = <Toast toasts={toasts} removeToast={removeToast} />;
+  const isHomeRoute =
+    currentPath === "/" ||
+    currentPath === "/chat" ||
+    (!VALID_PATHS.includes(currentPath) && !currentPath.startsWith("/features/"));
+  const isCloudRoute = currentPath === "/cloud";
+  const isLibraryRoute = currentPath === "/library";
+  const isPrimaryTabRoute = isHomeRoute || isCloudRoute || isLibraryRoute;
 
-  const renderChatHome = () => (
-    <>
-      {toastContainer}
-      <AetrixChatWorkspace
-        isLoggedIn={isLoggedIn}
-        userEmail={isLoggedIn ? userEmail : "guest@aetrix.ai"}
-        userName={isLoggedIn ? userName : "Guest"}
-        userAvatar={isLoggedIn ? userAvatar : ""}
-        savedInputText={savedInputText}
-        onSaveInputText={setSavedInputText}
-        onOpenLogin={() => navigate("/login")}
-        onOpenSignUp={() => navigate("/signup")}
-        onLogout={handleLogoutReset}
-        onOpenCloud={() => navigate("/cloud")}
-        onOpenLibrary={() => navigate("/library")}
-        onOpenFeatures={() => navigate("/features")}
-        onOpenProjects={() => navigate("/projects")}
-        onOpenProfile={() => navigate("/profile")}
-        onOpenSettings={() => navigate("/settings")}
-      />
-    </>
-  );
-
-  if (currentPath === "/login") {
-    return (
-      <>
-        {toastContainer}
+  const renderOverlayRoute = () => {
+    if (currentPath === "/login") {
+      return (
         <AetrixLogin
           onBack={() => navigate("/chat")}
           onLoginSuccess={(email, token, name, _phone, avatar) => {
@@ -402,14 +397,11 @@ function AppShell() {
           }}
           onNavigateToSignUp={() => navigate("/signup")}
         />
-      </>
-    );
-  }
+      );
+    }
 
-  if (currentPath === "/signup") {
-    return (
-      <>
-        {toastContainer}
+    if (currentPath === "/signup") {
+      return (
         <AetrixSignUp
           onBack={() => navigate("/chat")}
           onSignUpSuccess={(email, token, name, _phone, avatar) => {
@@ -427,46 +419,11 @@ function AppShell() {
           }}
           onNavigateToLogin={() => navigate("/login")}
         />
-      </>
-    );
-  }
+      );
+    }
 
-  if (currentPath === "/" || currentPath === "/chat") {
-    return renderChatHome();
-  }
-
-  if (currentPath === "/cloud") {
-    return (
-      <>
-        {toastContainer}
-        <AetrixCloudPage
-          userEmail={isLoggedIn ? userEmail : "guest@aetrix.ai"}
-          onOpenHome={() => navigate("/chat")}
-          onOpenLibrary={() => navigate("/library")}
-          addToast={addToast}
-        />
-      </>
-    );
-  }
-
-  if (currentPath === "/library") {
-    return (
-      <>
-        {toastContainer}
-        <AetrixLibrary
-          onBack={() => navigate("/chat")}
-          onOpenHome={() => navigate("/chat")}
-          onOpenCloud={() => navigate("/cloud")}
-          addToast={addToast}
-        />
-      </>
-    );
-  }
-
-  if (currentPath === "/profile") {
-    return (
-      <>
-        {toastContainer}
+    if (currentPath === "/profile") {
+      return (
         <AetrixProfile
           userName={isLoggedIn ? userName : "Guest"}
           userEmail={isLoggedIn ? userEmail : "guest@aetrix.ai"}
@@ -567,61 +524,114 @@ function AppShell() {
           }}
           addToast={addToast}
         />
-      </>
-    );
-  }
+      );
+    }
 
-  if (currentPath === "/settings") {
-    return (
-      <>
-        {toastContainer}
+    if (currentPath === "/settings") {
+      return (
         <AetrixSettings
           onBack={() => navigate("/chat")}
           addToast={addToast}
           userEmail={isLoggedIn ? userEmail : "guest@aetrix.ai"}
           onLogout={isLoggedIn ? handleLogoutReset : undefined}
         />
-      </>
-    );
-  }
+      );
+    }
 
-  if (currentPath === "/projects") {
-    return (
-      <>
-        {toastContainer}
-        <AetrixProjects onBack={() => navigate("/chat")} addToast={addToast} />
-      </>
-    );
-  }
+    if (currentPath === "/projects") {
+      return <AetrixProjects onBack={() => navigate("/chat")} addToast={addToast} />;
+    }
 
-  if (currentPath === "/features") {
-    return (
-      <>
-        {toastContainer}
+    if (currentPath === "/features") {
+      return (
         <AetrixFeaturesPage
           userName={isLoggedIn ? userName : "Guest"}
           onBack={() => navigate("/chat")}
           onSelectTool={(toolId) => navigate(`/features/${toolId}`)}
         />
-      </>
-    );
-  }
+      );
+    }
 
-  if (currentPath.startsWith("/features/")) {
-    const toolId = currentPath.substring("/features/".length);
-    return (
-      <>
-        {toastContainer}
+    if (currentPath.startsWith("/features/")) {
+      const toolId = currentPath.substring("/features/".length);
+      return (
         <AetrixToolPages
           toolId={toolId}
           userEmail={isLoggedIn ? userEmail : "guest@aetrix.ai"}
           onBack={() => navigate("/features")}
         />
-      </>
-    );
-  }
+      );
+    }
 
-  return renderChatHome();
+    return null;
+  };
+
+  return (
+    <ChatStoreProvider
+      userEmail={isLoggedIn ? userEmail : "guest@aetrix.ai"}
+      isLoggedIn={isLoggedIn}
+    >
+      {toastContainer}
+
+      {/* Persistent Home Tab (never unmounted so chat, scroll, input, and streaming stay intact) */}
+      <div
+        className={isHomeRoute ? "block" : "hidden"}
+        aria-hidden={!isHomeRoute}
+      >
+        <AetrixChatWorkspace
+          isActive={isHomeRoute}
+          isLoggedIn={isLoggedIn}
+          userEmail={isLoggedIn ? userEmail : "guest@aetrix.ai"}
+          userName={isLoggedIn ? userName : "Guest"}
+          userAvatar={isLoggedIn ? userAvatar : ""}
+          savedInputText={savedInputText}
+          onSaveInputText={setSavedInputText}
+          onOpenLogin={() => navigate("/login")}
+          onOpenSignUp={() => navigate("/signup")}
+          onLogout={handleLogoutReset}
+          onOpenCloud={() => navigate("/cloud")}
+          onOpenLibrary={() => navigate("/library")}
+          onOpenFeatures={() => navigate("/features")}
+          onOpenProjects={() => navigate("/projects")}
+          onOpenProfile={() => navigate("/profile")}
+          onOpenSettings={() => navigate("/settings")}
+        />
+      </div>
+
+      {/* Persistent Cloud Tab (lazy-mounted on first visit, preserved afterward) */}
+      {hasVisitedCloud && (
+        <div
+          className={isCloudRoute ? "block" : "hidden"}
+          aria-hidden={!isCloudRoute}
+        >
+          <AetrixCloudPage
+            userEmail={isLoggedIn ? userEmail : "guest@aetrix.ai"}
+            onOpenHome={() => navigate("/chat")}
+            onOpenLibrary={() => navigate("/library")}
+            addToast={addToast}
+          />
+        </div>
+      )}
+
+      {/* Persistent Library Tab (lazy-mounted on first visit, preserved afterward) */}
+      {hasVisitedLibrary && (
+        <div
+          className={isLibraryRoute ? "block" : "hidden"}
+          aria-hidden={!isLibraryRoute}
+        >
+          <AetrixLibrary
+            onBack={() => navigate("/chat")}
+            onOpenHome={() => navigate("/chat")}
+            onOpenCloud={() => navigate("/cloud")}
+            addToast={addToast}
+          />
+        </div>
+      )}
+
+      {/* Secondary routes overlay without destroying primary tab state */}
+      {!isPrimaryTabRoute && renderOverlayRoute()}
+    </ChatStoreProvider>
+  );
 }
 
 export default function App() {
