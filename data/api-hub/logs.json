@@ -1,0 +1,16 @@
+[
+  {
+    "apiId": "waifu-pics-7460765cd8",
+    "apiName": "Waifu.pics",
+    "category": "Anime",
+    "status": "error",
+    "httpStatus": 301,
+    "latencyMs": 1739,
+    "cacheHit": false,
+    "source": "test",
+    "errorMessage": "HTTP 301 Moved Permanently",
+    "id": "log_1798304659297_ff4b17",
+    "requestedAt": "2026-12-26T17:04:19.297Z",
+    "requestedAtMs": 1798304659297
+  }
+]

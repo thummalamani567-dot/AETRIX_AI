@@ -12,7 +12,37 @@ import type {
   ChatConversation,
   ChatMessage,
   InFlightGeneration,
+  RichContentPayload,
 } from "../types/chat";
+
+const META_START = "<<<AETRIX_META>>>";
+const META_END = "<<<END_AETRIX_META>>>";
+
+function splitStreamEnvelope(raw: string): { text: string; richContent?: RichContentPayload } {
+  const startIdx = raw.indexOf(META_START);
+  if (startIdx === -1) {
+    // Hide partial trailing delimiter prefix (e.g. "<<<AET") during live streaming
+    const maxPrefix = Math.min(raw.length, META_START.length - 1);
+    for (let len = maxPrefix; len >= 2; len--) {
+      if (META_START.startsWith(raw.slice(-len))) {
+        return { text: raw.slice(0, -len).trimEnd() };
+      }
+    }
+    return { text: raw };
+  }
+  const cleanText = raw.slice(0, startIdx).trimEnd();
+  const endIdx = raw.indexOf(META_END, startIdx + META_START.length);
+  if (endIdx === -1) {
+    return { text: cleanText };
+  }
+  try {
+    const jsonStr = raw.slice(startIdx + META_START.length, endIdx).trim();
+    const parsed = JSON.parse(jsonStr) as RichContentPayload;
+    return { text: cleanText, richContent: parsed };
+  } catch {
+    return { text: cleanText };
+  }
+}
 import {
   auth as fbAuth,
   listChatSessions,
@@ -48,6 +78,8 @@ interface ChatStoreValue {
   activeGeneration: InFlightGeneration | null;
   isActiveConvBusy: boolean;
   sendMessage: (payload: SendMessagePayload) => Promise<boolean>;
+  regenerateMessage: (assistantMsgId: string) => Promise<boolean>;
+  editAndResendMessage: (userMsgId: string, nextContent: string) => Promise<boolean>;
   selectConversation: (convId: string) => void;
   startNewChat: () => void;
   renameConversation: (convId: string, nextTitle: string) => void;
@@ -324,76 +356,14 @@ export function ChatStoreProvider({
     [activeConversationId, upsertConversation]
   );
 
-  // Persistent, navigation-safe AI generation & live streaming engine
-  const sendMessage = useCallback(
-    async (payload: SendMessagePayload): Promise<boolean> => {
-      const {
-        text,
-        images = [],
-        imageNames = [],
-        attachments = [],
-        voiceNoteUrl,
-        customSystemInstruction,
-      } = payload;
-
-      if (!text.trim() && images.length === 0 && attachments.length === 0 && !voiceNoteUrl) {
-        return false;
-      }
-
-      let convId = activeConversationId;
-      let existingConv = convId
-        ? conversationsRef.current.find((c) => c.id === convId)
-        : undefined;
-
-      // Prevent duplicate concurrent requests for the same conversation
-      if (convId && inFlightRef.current[convId]) {
-        const currStatus = inFlightRef.current[convId].status;
-        if (currStatus === "loading" || currStatus === "streaming") {
-          return false;
-        }
-      }
-
-      let title = existingConv?.title || "New Chat";
-      if (!convId) {
-        convId = `conv-${Date.now()}`;
-        if (text.trim()) {
-          title = text.trim().slice(0, 38) + (text.trim().length > 38 ? "..." : "");
-        } else if (imageNames[0]) {
-          title = `Image: ${imageNames[0]}`;
-        } else if (attachments[0]) {
-          title = `File: ${attachments[0].name}`;
-        } else {
-          title = "Voice Note";
-        }
-        setActiveConversationId(convId);
-      }
-
-      const targetConvId = convId;
-      const targetTitle = title;
-      const timestamp = new Date().toLocaleTimeString([], {
-        hour: "2-digit",
-        minute: "2-digit",
-      });
-      const userMsg: ChatMessage = {
-        id: `user-${Date.now()}-${Math.floor(Math.random() * 100000)}`,
-        role: "user",
-        content: text,
-        timestamp,
-        image: images[0],
-        imageName: imageNames[0],
-        images: images.length > 0 ? images : undefined,
-        imageNames: imageNames.length > 0 ? imageNames : undefined,
-        attachments: attachments.length > 0 ? attachments : undefined,
-        voiceNoteUrl,
-      };
-
-      const historySnapshot = [...(existingConv?.messages || []), userMsg];
-      setSelectedQuestionId(userMsg.id);
-      isNearBottomRef.current = true;
-
-      // Immediately save user message locally and sync to Firestore in background
-      upsertConversation(targetConvId, targetTitle, (prev) => [...prev, userMsg], true);
-
+  // Shared detached streaming runner used by sendMessage, regenerateMessage, and editAndResendMessage
+  const startGenerationForHistory = useCallback(
+    (
+      targetConvId: string,
+      targetTitle: string,
+      historySnapshot: ChatMessage[],
+      customSystemInstruction?: string
+    ) => {
       const assistantId = `ai-${Date.now()}-${Math.floor(Math.random() * 100000)}`;
       const initialGen: InFlightGeneration = {
         convId: targetConvId,
@@ -405,7 +375,6 @@ export function ChatStoreProvider({
       inFlightRef.current = { ...inFlightRef.current, [targetConvId]: initialGen };
       setInFlightByConv((prev) => ({ ...prev, [targetConvId]: initialGen }));
 
-      // Run API call detached from UI component lifecycle (continues across tab switches)
       (async () => {
         let flushTimer: ReturnType<typeof setTimeout> | null = null;
         let finished = false;
@@ -431,16 +400,23 @@ export function ChatStoreProvider({
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               stream: true,
-              messages: cleanHistory.map((m) => ({
-                role: m.role,
-                content: m.content,
-                image: m.image,
-                imageName: m.imageName,
-                images: m.images,
-                imageNames: m.imageNames,
-                attachments: m.attachments,
-                voiceNoteUrl: m.voiceNoteUrl,
-              })),
+              messages: (() => {
+                const recent = cleanHistory.slice(-14);
+                const mediaCutoff = Math.max(0, recent.length - 2);
+                return recent.map((m, idx) => {
+                  const includeMedia = m.role === "user" && idx >= mediaCutoff;
+                  return {
+                    role: m.role,
+                    content: m.content,
+                    image: includeMedia ? m.image : undefined,
+                    imageName: includeMedia ? m.imageName : undefined,
+                    images: includeMedia ? m.images : undefined,
+                    imageNames: includeMedia ? m.imageNames : undefined,
+                    attachments: includeMedia ? m.attachments : undefined,
+                    voiceNoteUrl: includeMedia ? m.voiceNoteUrl : undefined,
+                  };
+                });
+              })(),
               customSystemInstruction,
             }),
           });
@@ -451,6 +427,8 @@ export function ChatStoreProvider({
             minute: "2-digit",
           });
 
+          let fullRaw = "";
+          let parsedRich: RichContentPayload | undefined = undefined;
           let fullText = "";
 
           if (response.ok && contentType.includes("text/plain") && response.body) {
@@ -461,11 +439,13 @@ export function ChatStoreProvider({
             const pushStreamUpdate = () => {
               flushTimer = null;
               if (finished) return;
+              const { text: visibleText, richContent } = splitStreamEnvelope(fullRaw);
               const nextGen: InFlightGeneration = {
                 convId: targetConvId,
                 assistantMessageId: assistantId,
                 status: "streaming",
-                streamingText: fullText,
+                streamingText: visibleText,
+                richContent,
                 startedAt: initialGen.startedAt,
               };
               inFlightRef.current = { ...inFlightRef.current, [targetConvId]: nextGen };
@@ -477,18 +457,21 @@ export function ChatStoreProvider({
               if (done) break;
               const chunk = decoder.decode(value, { stream: true });
               if (!chunk) continue;
-              fullText += chunk;
+              fullRaw += chunk;
 
               if (!started) {
                 started = true;
                 pushStreamUpdate();
               } else if (flushTimer === null) {
-                flushTimer = setTimeout(pushStreamUpdate, 32);
+                flushTimer = setTimeout(pushStreamUpdate, 24);
               }
             }
 
-            fullText += decoder.decode();
+            fullRaw += decoder.decode();
             clearFlush();
+            const finalParsed = splitStreamEnvelope(fullRaw);
+            fullText = finalParsed.text;
+            parsedRich = finalParsed.richContent;
             if (!started || !fullText.trim()) {
               throw new Error("Unable to get a response right now.");
             }
@@ -499,7 +482,9 @@ export function ChatStoreProvider({
                 extractApiError(response, data, rawText, "Unable to get a response right now.")
               );
             }
-            fullText = data.text;
+            const finalParsed = splitStreamEnvelope(String(data.text));
+            fullText = finalParsed.text;
+            parsedRich = data.richContent || finalParsed.richContent;
           }
 
           finished = true;
@@ -510,9 +495,9 @@ export function ChatStoreProvider({
             role: "assistant",
             content: fullText,
             timestamp: aiTimestamp,
+            richContent: parsedRich,
           };
 
-          // Finalize conversation & persist to local + Firestore
           upsertConversation(targetConvId, targetTitle, (prev) => [...prev, finalMsg], true);
 
           const nextFlight = { ...inFlightRef.current };
@@ -549,10 +534,123 @@ export function ChatStoreProvider({
           });
         }
       })();
+    },
+    [upsertConversation]
+  );
 
+  // Persistent, navigation-safe AI generation & live streaming engine
+  const sendMessage = useCallback(
+    async (payload: SendMessagePayload): Promise<boolean> => {
+      const {
+        text,
+        images = [],
+        imageNames = [],
+        attachments = [],
+        voiceNoteUrl,
+        customSystemInstruction,
+      } = payload;
+
+      if (!text.trim() && images.length === 0 && attachments.length === 0 && !voiceNoteUrl) {
+        return false;
+      }
+
+      let convId = activeConversationId;
+      const existingConv = convId
+        ? conversationsRef.current.find((c) => c.id === convId)
+        : undefined;
+
+      if (convId && inFlightRef.current[convId]) {
+        const currStatus = inFlightRef.current[convId].status;
+        if (currStatus === "loading" || currStatus === "streaming") {
+          return false;
+        }
+      }
+
+      let title = existingConv?.title || "New Chat";
+      if (!convId) {
+        convId = `conv-${Date.now()}`;
+        if (text.trim()) {
+          title = text.trim().slice(0, 38) + (text.trim().length > 38 ? "..." : "");
+        } else if (imageNames[0]) {
+          title = `Image: ${imageNames[0]}`;
+        } else if (attachments[0]) {
+          title = `File: ${attachments[0].name}`;
+        } else {
+          title = "Voice Note";
+        }
+        setActiveConversationId(convId);
+      }
+
+      const timestamp = new Date().toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+      const userMsg: ChatMessage = {
+        id: `user-${Date.now()}-${Math.floor(Math.random() * 100000)}`,
+        role: "user",
+        content: text,
+        timestamp,
+        image: images[0],
+        imageName: imageNames[0],
+        images: images.length > 0 ? images : undefined,
+        imageNames: imageNames.length > 0 ? imageNames : undefined,
+        attachments: attachments.length > 0 ? attachments : undefined,
+        voiceNoteUrl,
+      };
+
+      const historySnapshot = [...(existingConv?.messages || []), userMsg];
+      setSelectedQuestionId(userMsg.id);
+      isNearBottomRef.current = true;
+
+      upsertConversation(convId, title, (prev) => [...prev, userMsg], true);
+      startGenerationForHistory(convId, title, historySnapshot, customSystemInstruction);
       return true;
     },
-    [activeConversationId, upsertConversation]
+    [activeConversationId, upsertConversation, startGenerationForHistory]
+  );
+
+  // Regenerate an assistant response using the conversation history up to its preceding user turn
+  const regenerateMessage = useCallback(
+    async (assistantMsgId: string): Promise<boolean> => {
+      if (!activeConversationId) return false;
+      const conv = conversationsRef.current.find((c) => c.id === activeConversationId);
+      if (!conv) return false;
+      if (inFlightRef.current[activeConversationId]) return false;
+
+      const idx = conv.messages.findIndex((m) => m.id === assistantMsgId);
+      if (idx <= 0) return false;
+      const historyUpToPrompt = conv.messages.slice(0, idx);
+      if (!historyUpToPrompt.some((m) => m.role === "user")) return false;
+
+      isNearBottomRef.current = true;
+      upsertConversation(conv.id, conv.title, () => historyUpToPrompt, true);
+      startGenerationForHistory(conv.id, conv.title, historyUpToPrompt);
+      return true;
+    },
+    [activeConversationId, upsertConversation, startGenerationForHistory]
+  );
+
+  // Edit a user message and regenerate a fresh answer from that exact point
+  const editAndResendMessage = useCallback(
+    async (userMsgId: string, nextContent: string): Promise<boolean> => {
+      const trimmed = nextContent.trim();
+      if (!trimmed || !activeConversationId) return false;
+      const conv = conversationsRef.current.find((c) => c.id === activeConversationId);
+      if (!conv) return false;
+      if (inFlightRef.current[activeConversationId]) return false;
+
+      const idx = conv.messages.findIndex((m) => m.id === userMsgId && m.role === "user");
+      if (idx === -1) return false;
+
+      const updatedUser: ChatMessage = { ...conv.messages[idx], content: trimmed };
+      const truncated = [...conv.messages.slice(0, idx), updatedUser];
+      isNearBottomRef.current = true;
+      setSelectedQuestionId(updatedUser.id);
+      upsertConversation(conv.id, conv.title, () => truncated, true);
+      startGenerationForHistory(conv.id, conv.title, truncated);
+      return true;
+    },
+    [activeConversationId, upsertConversation, startGenerationForHistory]
   );
 
   const activeConversation = useMemo(
@@ -585,6 +683,8 @@ export function ChatStoreProvider({
       activeGeneration,
       isActiveConvBusy,
       sendMessage,
+      regenerateMessage,
+      editAndResendMessage,
       selectConversation,
       startNewChat,
       renameConversation,
@@ -608,6 +708,8 @@ export function ChatStoreProvider({
       activeGeneration,
       isActiveConvBusy,
       sendMessage,
+      regenerateMessage,
+      editAndResendMessage,
       selectConversation,
       startNewChat,
       renameConversation,

@@ -1,14 +1,17 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback } from "react";
 import {
   SquarePen, Plus, Mic, ArrowUp, ArrowDown, X, Folder, BookOpen,
-  Settings, LayoutGrid, Copy, Code2, Languages, PenLine, Lightbulb,
-  ThumbsUp, ThumbsDown, Volume2, MessageSquare, ChevronRight,
-  User, UserPlus, Info, LogOut, FileText, Trash2, Edit3, HelpCircle
+  Settings, LayoutGrid, Copy, Check, Pencil, Code2, Languages, PenLine, Lightbulb,
+  ThumbsUp, ThumbsDown, Volume2, MessageSquare, MessageSquarePlus, ChevronRight,
+  User, UserPlus, Info, LogOut, FileText, Trash2, Edit3, HelpCircle, Globe,
+  CheckSquare, TextSelect
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { AetrixCloudAvatar, AetrixCloudMark } from "./AetrixCloudAvatar";
 import BottomNav from "./BottomNav";
 import { useChatStore } from "../context/ChatStoreContext";
+import MarkdownRenderer from "./chat/MarkdownRenderer";
+import RichContentBlocks from "./chat/RichContentBlocks";
 import type { ChatMessage, ChatConversation } from "../types/chat";
 
 interface AiFeatureChip {
@@ -87,6 +90,7 @@ export default function AetrixChatWorkspace({
   savedInputText,
   onSaveInputText,
   onOpenProjects,
+  onOpenApiHub,
   onOpenLibrary,
   onOpenCloud,
   onOpenProfile,
@@ -104,6 +108,7 @@ export default function AetrixChatWorkspace({
   savedInputText: string;
   onSaveInputText: (text: string) => void;
   onOpenProjects?: () => void;
+  onOpenApiHub?: () => void;
   onOpenLibrary?: () => void;
   onOpenCloud?: () => void;
   onOpenProfile?: () => void;
@@ -127,6 +132,7 @@ export default function AetrixChatWorkspace({
     activeGeneration,
     isActiveConvBusy,
     sendMessage: sendStoreMessage,
+    editAndResendMessage,
     selectConversation,
     startNewChat,
     renameConversation,
@@ -176,10 +182,27 @@ export default function AetrixChatWorkspace({
   // Message & conversation editing states
   const [selectedMsgForMenu, setSelectedMsgForMenu] = useState<Message | null>(null);
   const [isMessageMenuOpen, setIsMessageMenuOpen] = useState(false);
+  const [contextMenuPos, setContextMenuPos] = useState<{ left: number; top: number } | null>(null);
   const [isEditingMsg, setIsEditingMsg] = useState(false);
   const [editingMsgContent, setEditingMsgContent] = useState("");
+  const [inlineEditingMsgId, setInlineEditingMsgId] = useState<string | null>(null);
+  const [inlineEditingText, setInlineEditingText] = useState("");
+  const [editingComposerMsg, setEditingComposerMsg] = useState<{
+    id: string;
+    originalContent: string;
+    draftBeforeEdit: string;
+  } | null>(null);
+  const [quotedContext, setQuotedContext] = useState<{
+    messageId: string;
+    text: string;
+  } | null>(null);
+  const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const inlineEditRef = useRef<HTMLTextAreaElement>(null);
   const [isSelectTextOpen, setIsSelectTextOpen] = useState(false);
+  const [selectTextMode, setSelectTextMode] = useState<"all" | "partial">("partial");
   const [selectableText, setSelectableText] = useState("");
+  const selectableDivRef = useRef<HTMLDivElement>(null);
 
   const [selectedConvForMenu, setSelectedConvForMenu] = useState<Conversation | null>(null);
   const [isConvMenuOpen, setIsConvMenuOpen] = useState(false);
@@ -190,6 +213,9 @@ export default function AetrixChatWorkspace({
 
   const messagePressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isMessageLongPressedRef = useRef(false);
+  const messageTouchStartPosRef = useRef<{ x: number; y: number } | null>(null);
+  const messageHasMovedRef = useRef(false);
+  const messageMenuOpenedAtRef = useRef(0);
   const convPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isConvLongPressedRef = useRef(false);
   const convTouchStartPosRef = useRef<{ x: number; y: number } | null>(null);
@@ -260,16 +286,72 @@ export default function AetrixChatWorkspace({
     }
   }, [savedInputText, inputText, setInputText]);
 
-  // Auto-grow textarea height smoothly
+  // Auto-grow composer textarea smoothly across multiple lines like ChatGPT
   useEffect(() => {
     const el = inputRef.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 132)}px`;
+    el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
   }, [inputText]);
+
+  // Auto-grow and focus inline question editor when opened
+  useEffect(() => {
+    if (!inlineEditingMsgId) return;
+    const el = inlineEditRef.current;
+    if (!el) return;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
+  }, [inlineEditingMsgId]);
+
+  useEffect(() => {
+    const el = inlineEditRef.current;
+    if (!el || !inlineEditingMsgId) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
+  }, [inlineEditingText, inlineEditingMsgId]);
+
+  // Auto-select all text when "Select All" modal opens for an AI response
+  useEffect(() => {
+    if (!isSelectTextOpen || selectTextMode !== "all") return;
+    const timer = setTimeout(() => {
+      const node = selectableDivRef.current;
+      if (!node || typeof window === "undefined") return;
+      try {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const sel = window.getSelection();
+        if (sel) {
+          sel.removeAllRanges();
+          sel.addRange(range);
+        }
+      } catch {
+        // Ignore selection API errors in restricted WebViews
+      }
+    }, 80);
+    return () => clearTimeout(timer);
+  }, [isSelectTextOpen, selectTextMode, selectableText]);
+
+  // Close contextual menu on Escape key
+  useEffect(() => {
+    if (!isMessageMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setIsMessageMenuOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isMessageMenuOpen]);
 
   // Track user scroll position per conversation without triggering excessive re-renders
   const handleMessagesScroll = useCallback(() => {
+    if (messagePressTimerRef.current) {
+      clearTimeout(messagePressTimerRef.current);
+      messagePressTimerRef.current = null;
+    }
+    setIsMessageMenuOpen((prev) => (prev ? false : prev));
     const el = messagesPaneRef.current;
     if (!el) return;
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
@@ -529,8 +611,11 @@ export default function AetrixChatWorkspace({
 
   // Delegate send & streaming to persistent app-level ChatStoreContext
   const handleSend = async (overridePrompt?: string) => {
-    const textToSend = overridePrompt !== undefined ? overridePrompt : inputText;
-    if (!textToSend.trim() && selectedImages.length === 0 && selectedAttachments.length === 0 && !recordedAudioUrl) {
+    const rawText = overridePrompt !== undefined ? overridePrompt : inputText;
+    const hasMedia =
+      selectedImages.length > 0 || selectedAttachments.length > 0 || Boolean(recordedAudioUrl);
+
+    if (!rawText.trim() && !hasMedia && !quotedContext) {
       return;
     }
     if (isActiveConvBusy) {
@@ -538,9 +623,36 @@ export default function AetrixChatWorkspace({
       return;
     }
 
+    // Confirming an Edit Message loaded in the composer
+    if (editingComposerMsg && overridePrompt === undefined) {
+      const updatedText = rawText.trim();
+      if (!updatedText) return;
+      const targetMsgId = editingComposerMsg.id;
+      setEditingComposerMsg(null);
+      setInputText("");
+      onSaveInputText("");
+      setIsSendPulsing(true);
+      setTimeout(() => setIsSendPulsing(false), 450);
+      await editAndResendMessage(targetMsgId, updatedText);
+      return;
+    }
+
     setIsSendPulsing(true);
     setTimeout(() => setIsSendPulsing(false), 450);
     setIsAttachMenuOpen(false);
+
+    let textToSend = rawText;
+    if (quotedContext && overridePrompt === undefined) {
+      const quotedSnippet = quotedContext.text.slice(0, 4000);
+      const indentedQuote = quotedSnippet
+        .split("\n")
+        .map((line) => `> ${line}`)
+        .join("\n");
+      textToSend = rawText.trim()
+        ? `Regarding this response:\n\n${indentedQuote}\n\n${rawText.trim()}`
+        : `Please explain and expand on this:\n\n${indentedQuote}`;
+      setQuotedContext(null);
+    }
 
     const userImages = selectedImages.map((img) => img.dataUrl);
     const userImageNames = selectedImages.map((img) => img.name);
@@ -564,31 +676,161 @@ export default function AetrixChatWorkspace({
     });
   };
 
-  // Long press & editing helpers
-  const handleMessagePressStart = (msg: Message) => {
-    isMessageLongPressedRef.current = false;
-    if (messagePressTimerRef.current) clearTimeout(messagePressTimerRef.current);
-    messagePressTimerRef.current = setTimeout(() => {
-      isMessageLongPressedRef.current = true;
+  // Long press & contextual menu positioning (ChatGPT Android-style)
+  const closeMessageContextMenu = useCallback(() => {
+    setIsMessageMenuOpen(false);
+  }, []);
+
+  const openMessageContextMenu = useCallback(
+    (msg: Message, anchorX: number, anchorY: number, el?: HTMLElement | null) => {
+      if (msg.role !== "user") return;
+      const now = Date.now();
+      if (now - messageMenuOpenedAtRef.current < 350) return;
+      messageMenuOpenedAtRef.current = now;
+
+      const menuWidth = 224;
+      const estimatedMenuHeight = 158;
+      const vw = typeof window !== "undefined" ? window.visualViewport?.width || window.innerWidth : 390;
+      const vh = typeof window !== "undefined" ? window.visualViewport?.height || window.innerHeight : 800;
+      const safeBottomLimit = vh - 108; // Keep clear of composer & keyboard
+      const safeTopLimit = 68; // Keep clear of top bar
+
+      let left = anchorX - menuWidth / 2;
+      let top = anchorY + 10;
+
+      if (el) {
+        const rect = el.getBoundingClientRect();
+        left = msg.role === "user" ? rect.right - menuWidth : rect.left;
+        // Prefer directly below the message if space permits, otherwise flip above
+        if (rect.bottom + estimatedMenuHeight + 8 <= safeBottomLimit) {
+          top = rect.bottom + 8;
+        } else if (rect.top - estimatedMenuHeight - 8 >= safeTopLimit) {
+          top = rect.top - estimatedMenuHeight - 8;
+        } else {
+          top = Math.max(safeTopLimit, safeBottomLimit - estimatedMenuHeight);
+        }
+      } else if (top + estimatedMenuHeight > safeBottomLimit) {
+        top = Math.max(safeTopLimit, anchorY - estimatedMenuHeight - 10);
+      }
+
+      left = Math.max(12, Math.min(left, vw - menuWidth - 12));
+      top = Math.max(safeTopLimit, Math.min(top, Math.max(safeTopLimit, safeBottomLimit - estimatedMenuHeight)));
+
+      try {
+        window.getSelection()?.removeAllRanges();
+        navigator.vibrate?.(16);
+      } catch {
+        // Ignore selection or vibrate unavailability
+      }
+
+      setContextMenuPos({ left, top });
       setSelectedMsgForMenu(msg);
       setIsMessageMenuOpen(true);
-    }, 550);
+    },
+    []
+  );
+
+  const handleMessageTouchStart = (e: React.TouchEvent<HTMLDivElement>, msg: Message) => {
+    if (msg.role !== "user") return;
+    // Do not hijack active text selection handles
+    const currentSel = typeof window !== "undefined" ? window.getSelection()?.toString() : "";
+    if (currentSel && currentSel.trim().length > 0) return;
+
+    const touch = e.touches[0];
+    if (!touch) return;
+    isMessageLongPressedRef.current = false;
+    messageHasMovedRef.current = false;
+    messageTouchStartPosRef.current = { x: touch.clientX, y: touch.clientY };
+    const targetEl = e.currentTarget;
+
+    if (messagePressTimerRef.current) clearTimeout(messagePressTimerRef.current);
+    messagePressTimerRef.current = setTimeout(() => {
+      if (messageHasMovedRef.current) return;
+      isMessageLongPressedRef.current = true;
+      openMessageContextMenu(msg, touch.clientX, touch.clientY, targetEl);
+    }, 500);
   };
-  const handleMessagePressEnd = (e: React.MouseEvent | React.TouchEvent) => {
+
+  const handleMessageTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    const start = messageTouchStartPosRef.current;
+    const touch = e.touches[0];
+    if (!start || !touch) return;
+    if (Math.abs(touch.clientX - start.x) > 8 || Math.abs(touch.clientY - start.y) > 8) {
+      messageHasMovedRef.current = true;
+      if (messagePressTimerRef.current) {
+        clearTimeout(messagePressTimerRef.current);
+        messagePressTimerRef.current = null;
+      }
+    }
+  };
+
+  const handleMessageTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
     if (messagePressTimerRef.current) {
       clearTimeout(messagePressTimerRef.current);
       messagePressTimerRef.current = null;
     }
+    messageTouchStartPosRef.current = null;
     if (isMessageLongPressedRef.current) {
       e.preventDefault();
       e.stopPropagation();
+      isMessageLongPressedRef.current = false;
     }
   };
+
   const cancelMessagePress = () => {
+    messageHasMovedRef.current = true;
+    messageTouchStartPosRef.current = null;
     if (messagePressTimerRef.current) {
       clearTimeout(messagePressTimerRef.current);
       messagePressTimerRef.current = null;
     }
+  };
+
+  const loadMessageIntoComposer = (msg: Message) => {
+    if (msg.role !== "user") return;
+    if (isActiveConvBusy) {
+      addToast("Wait for the current response to finish before editing.", "info");
+      return;
+    }
+    setQuotedContext(null);
+    setEditingComposerMsg((prev) => ({
+      id: msg.id,
+      originalContent: msg.content,
+      draftBeforeEdit: prev ? prev.draftBeforeEdit : inputText,
+    }));
+    setInputText(msg.content);
+    onSaveInputText(msg.content);
+    setTimeout(() => {
+      const el = inputRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+      el.style.height = "auto";
+      el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
+    }, 60);
+  };
+
+  const handleCancelComposerEdit = () => {
+    if (!editingComposerMsg) return;
+    const restoredDraft = editingComposerMsg.draftBeforeEdit || "";
+    setEditingComposerMsg(null);
+    setInputText(restoredDraft);
+    onSaveInputText(restoredDraft);
+  };
+
+  const handleAskAetrixWithContext = (msg: Message) => {
+    setEditingComposerMsg(null);
+    startNewChat();
+    setQuotedContext({
+      messageId: msg.id,
+      text: msg.content,
+    });
+    setInputText("");
+    onSaveInputText("");
+    addToast("Added response as context in new chat", "info");
+    setTimeout(() => {
+      inputRef.current?.focus();
+    }, 80);
   };
 
   const handleConvPressStart = (e: React.MouseEvent | React.TouchEvent, conv: Conversation) => {
@@ -645,6 +887,16 @@ export default function AetrixChatWorkspace({
     addToast("Message updated", "success");
   };
 
+  const handleSaveAndResendMessage = () => {
+    if (!selectedMsgForMenu || selectedMsgForMenu.role !== "user") return;
+    const msgId = selectedMsgForMenu.id;
+    const nextText = editingMsgContent.trim();
+    if (!nextText) return;
+    setIsEditingMsg(false);
+    setSelectedMsgForMenu(null);
+    void editAndResendMessage(msgId, nextText);
+  };
+
   const handleClearAllChats = () => {
     clearAllConversations();
     setShowClearAllConfirm(false);
@@ -655,9 +907,67 @@ export default function AetrixChatWorkspace({
     startNewChat();
   };
 
-  const copyToClipboard = (text: string) => {
-    navigator.clipboard.writeText(text);
-    addToast("Copied", "success");
+  const copyToClipboard = (text: string, msgId?: string) => {
+    const finish = () => {
+      if (msgId) {
+        setCopiedMsgId(msgId);
+        if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = setTimeout(() => setCopiedMsgId(null), 1600);
+      }
+      addToast("Copied", "success");
+    };
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      navigator.clipboard
+        .writeText(text)
+        .then(finish)
+        .catch(() => {
+          try {
+            const ta = document.createElement("textarea");
+            ta.value = text;
+            ta.style.position = "fixed";
+            ta.style.opacity = "0";
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand("copy");
+            document.body.removeChild(ta);
+            finish();
+          } catch {
+            addToast("Could not copy text", "error");
+          }
+        });
+    } else {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+        finish();
+      } catch {
+        addToast("Could not copy text", "error");
+      }
+    }
+  };
+
+  const handleStartInlineEdit = (msg: Message) => {
+    setInlineEditingMsgId(msg.id);
+    setInlineEditingText(msg.content);
+  };
+
+  const handleCancelInlineEdit = () => {
+    setInlineEditingMsgId(null);
+    setInlineEditingText("");
+  };
+
+  const handleSubmitInlineEdit = async (msgId: string) => {
+    const next = inlineEditingText.trim();
+    if (!next || isActiveConvBusy) return;
+    setInlineEditingMsgId(null);
+    setInlineEditingText("");
+    await editAndResendMessage(msgId, next);
   };
 
   const speakText = (text: string) => {
@@ -858,6 +1168,7 @@ export default function AetrixChatWorkspace({
 
   const hasComposerContent =
     Boolean(inputText.trim()) ||
+    Boolean(quotedContext) ||
     selectedImages.length > 0 ||
     selectedAttachments.length > 0 ||
     Boolean(recordedAudioUrl);
@@ -911,7 +1222,7 @@ export default function AetrixChatWorkspace({
                 {/* Drawer Header: Logo + Name + Round Profile Symbol */}
                 <div className="flex items-center justify-between px-1">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <AetrixCloudMark className="w-7 h-6 shrink-0" variant="blue" />
+                    <AetrixCloudMark className="w-7 h-7 shrink-0" variant="blue" />
                     <span className="font-display text-base text-[#E0E2ED] tracking-tight truncate">
                       Aetrix <span className="text-[#0A84FF]">AI</span>
                     </span>
@@ -977,6 +1288,15 @@ export default function AetrixChatWorkspace({
                   >
                     <Folder className="w-4 h-4 text-[#0A84FF]" />
                     <span>Projects</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setIsSidebarOpen(false); onOpenApiHub?.(); }}
+                    className="flex items-center gap-3 px-3 h-10 rounded-xl text-xs font-medium text-[#E0E2ED] hover:bg-[#262A32] transition-colors cursor-pointer text-left"
+                    id="sidebar-api-hub-btn"
+                  >
+                    <Globe className="w-4 h-4 text-[#0A84FF]" />
+                    <span>API Hub</span>
                   </button>
                 </div>
 
@@ -1262,31 +1582,81 @@ export default function AetrixChatWorkspace({
                     >
                       {!isUser && (
                         <div className="flex items-center gap-1.5 mb-0.5">
-                          <AetrixCloudMark className="w-4 h-3.5 shrink-0" variant="blue" />
+                          <AetrixCloudMark className="w-4 h-4 shrink-0" variant="blue" />
                           <span className="text-[11.5px] font-medium text-[#9BA3B4] tracking-wide">
                             Aetrix AI
                           </span>
                         </div>
                       )}
 
-                      <div className={isUser ? "max-w-[84%] sm:max-w-[72%]" : "w-full min-w-0"}>
+                      <div
+                        className={
+                          isUser && inlineEditingMsgId === msg.id
+                            ? "w-full max-w-[92%] sm:max-w-[82%]"
+                            : isUser
+                            ? "max-w-[84%] sm:max-w-[72%]"
+                            : "w-full min-w-0"
+                        }
+                      >
+                        {isUser && inlineEditingMsgId === msg.id ? (
+                          <div className="w-full rounded-2xl bg-[#1C2027] border border-[#31353D] focus-within:border-[#0A84FF] p-3 space-y-2.5 transition-colors">
+                            <textarea
+                              ref={inlineEditRef}
+                              value={inlineEditingText}
+                              onChange={(e) => setInlineEditingText(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Escape") {
+                                  e.preventDefault();
+                                  handleCancelInlineEdit();
+                                } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+                                  e.preventDefault();
+                                  void handleSubmitInlineEdit(msg.id);
+                                }
+                              }}
+                              rows={1}
+                              aria-label="Edit question"
+                              className="w-full bg-transparent border-0 p-0 text-[15px] leading-relaxed text-[#E8EAF2] placeholder:text-[#8B91A0] focus:ring-0 focus:outline-none resize-none max-h-[220px] overflow-y-auto"
+                            />
+                            <div className="flex items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={handleCancelInlineEdit}
+                                className="px-3.5 py-1.5 rounded-full text-xs font-medium bg-[#262A32] hover:bg-[#31353D] text-[#E0E2ED] cursor-pointer transition-colors"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isActiveConvBusy || !inlineEditingText.trim()}
+                                onClick={() => void handleSubmitInlineEdit(msg.id)}
+                                className="px-4 py-1.5 rounded-full text-xs font-medium bg-[#0A84FF] hover:bg-[#0073E0] disabled:opacity-45 text-white cursor-pointer transition-colors"
+                              >
+                                Send
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
                         <div
-                          onMouseDown={() => handleMessagePressStart(msg)}
-                          onMouseUp={handleMessagePressEnd}
-                          onMouseLeave={cancelMessagePress}
-                          onTouchStart={() => handleMessagePressStart(msg)}
-                          onTouchEnd={handleMessagePressEnd}
-                          onTouchMove={cancelMessagePress}
-                          onTouchCancel={cancelMessagePress}
-                          onContextMenu={(e) => {
-                            e.preventDefault();
-                            setSelectedMsgForMenu(msg);
-                            setIsMessageMenuOpen(true);
-                          }}
-                          className={`break-words transition-colors ${
+                          onTouchStart={isUser ? (e) => handleMessageTouchStart(e, msg) : undefined}
+                          onTouchMove={isUser ? handleMessageTouchMove : undefined}
+                          onTouchEnd={isUser ? handleMessageTouchEnd : undefined}
+                          onTouchCancel={isUser ? cancelMessagePress : undefined}
+                          onContextMenu={
                             isUser
-                              ? "rounded-2xl rounded-br-md bg-[#0A84FF] text-white px-4 py-2.5 text-[15px] leading-relaxed cursor-pointer"
-                              : "w-full bg-transparent border-0 p-0 text-[#E8EAF2] text-[15.5px] sm:text-[16px]"
+                              ? (e) => {
+                                  e.preventDefault();
+                                  openMessageContextMenu(msg, e.clientX, e.clientY, e.currentTarget);
+                                }
+                              : undefined
+                          }
+                          className={`break-words transition-all ${
+                            isUser
+                              ? "select-none [-webkit-touch-callout:none] [-webkit-user-select:none] rounded-2xl rounded-br-md bg-[#0A84FF] text-white px-4 py-2.5 text-[15px] leading-relaxed"
+                              : "select-text w-full bg-transparent border-0 p-0 text-[#E8EAF2] text-[15.5px] sm:text-[16px]"
+                          } ${
+                            isUser && isMessageMenuOpen && selectedMsgForMenu?.id === msg.id
+                              ? "ring-2 ring-[#0A84FF]/60 rounded-2xl"
+                              : ""
                           }`}
                         >
                           {msg.images && msg.images.length > 0 && (
@@ -1334,29 +1704,42 @@ export default function AetrixChatWorkspace({
                               : isStreamingThis
                               ? (
                                 <>
-                                  {renderMarkdown(streamingText || "...")}
+                                  <MarkdownRenderer content={streamingText || "..."} onCopyCode={copyToClipboard} />
                                   <span className="inline-block w-2 h-4 ml-1 bg-[#0A84FF] rounded-sm animate-pulse align-middle" />
+                                  <RichContentBlocks richContent={activeGeneration?.richContent} />
                                 </>
                               )
-                              : renderMarkdown(msg.content)}
+                              : (
+                                <>
+                                  <MarkdownRenderer content={msg.content} onCopyCode={copyToClipboard} />
+                                  <RichContentBlocks richContent={msg.richContent} />
+                                </>
+                              )}
                           </div>
                         </div>
+                        )}
 
                         {!isUser && !isStreamingThis && (
                           <div className="flex items-center gap-1 mt-2.5 -ml-1.5 text-[#8B91A0]">
                             <button
                               type="button"
-                              onClick={() => copyToClipboard(msg.content)}
+                              onClick={() => copyToClipboard(msg.content, msg.id)}
                               className="p-2 rounded-lg hover:bg-[#1C2027] hover:text-white cursor-pointer transition-colors"
                               aria-label="Copy response"
+                              title="Copy"
                             >
-                              <Copy className="w-4 h-4" />
+                              {copiedMsgId === msg.id ? (
+                                <Check className="w-4 h-4 text-emerald-400" />
+                              ) : (
+                                <Copy className="w-4 h-4" />
+                              )}
                             </button>
                             <button
                               type="button"
                               onClick={() => speakText(msg.content)}
                               className="p-2 rounded-lg hover:bg-[#1C2027] hover:text-white cursor-pointer transition-colors"
                               aria-label="Read aloud"
+                              title="Read aloud"
                             >
                               <Volume2 className="w-4 h-4" />
                             </button>
@@ -1365,6 +1748,7 @@ export default function AetrixChatWorkspace({
                               onClick={() => addToast("Marked helpful", "success")}
                               className="p-2 rounded-lg hover:bg-[#1C2027] hover:text-[#0A84FF] cursor-pointer transition-colors"
                               aria-label="Helpful"
+                              title="Helpful"
                             >
                               <ThumbsUp className="w-4 h-4" />
                             </button>
@@ -1373,6 +1757,7 @@ export default function AetrixChatWorkspace({
                               onClick={() => addToast("Feedback noted", "info")}
                               className="p-2 rounded-lg hover:bg-[#1C2027] hover:text-rose-400 cursor-pointer transition-colors"
                               aria-label="Not helpful"
+                              title="Not helpful"
                             >
                               <ThumbsDown className="w-4 h-4" />
                             </button>
@@ -1394,15 +1779,16 @@ export default function AetrixChatWorkspace({
                     className="flex flex-col items-start w-full"
                   >
                     <div className="flex items-center gap-1.5 mb-0.5">
-                      <AetrixCloudMark className="w-4 h-3.5 shrink-0" variant="blue" />
+                      <AetrixCloudMark className="w-4 h-4 shrink-0" variant="blue" />
                       <span className="text-[11.5px] font-medium text-[#9BA3B4] tracking-wide">
                         Aetrix AI
                       </span>
                     </div>
                     <div className="w-full min-w-0 bg-transparent border-0 p-0 text-[#E8EAF2] text-[15.5px] sm:text-[16px]">
                       <div className="w-full space-y-1">
-                        {renderMarkdown(streamingText || "")}
+                        <MarkdownRenderer content={streamingText || ""} onCopyCode={copyToClipboard} />
                         <span className="inline-block w-2 h-4 ml-1 bg-[#0A84FF] rounded-sm animate-pulse align-middle" />
+                        <RichContentBlocks richContent={activeGeneration.richContent} />
                       </div>
                     </div>
                   </motion.div>
@@ -1416,7 +1802,7 @@ export default function AetrixChatWorkspace({
                     className="flex items-center gap-2.5 py-2"
                     id="ai-loading-dots"
                   >
-                    <AetrixCloudMark className="w-4 h-3.5 shrink-0" variant="blue" />
+                    <AetrixCloudMark className="w-4 h-4 shrink-0" variant="blue" />
                     <div className="flex items-center gap-1" aria-label="Thinking">
                       <span
                         className="w-2 h-2 rounded-full bg-[#0A84FF] animate-bounce"
@@ -1516,6 +1902,72 @@ export default function AetrixChatWorkspace({
             )}
           </AnimatePresence>
 
+          {/* Editing Message Banner (preserves original message until user sends) */}
+          <AnimatePresence>
+            {editingComposerMsg && (
+              <motion.div
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 4 }}
+                className="flex items-center justify-between gap-2 mb-2 px-3 py-2 rounded-2xl bg-[#1C2027] border border-[#0A84FF]/45"
+                id="editing-composer-banner"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <Pencil className="w-3.5 h-3.5 text-[#0A84FF] shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-semibold text-[#60B5FF] leading-tight">
+                      Editing message
+                    </p>
+                    <p className="text-[11.5px] text-[#9BA3B4] truncate">
+                      {editingComposerMsg.originalContent}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCancelComposerEdit}
+                  aria-label="Cancel editing"
+                  className="p-1 rounded-full text-[#9BA3B4] hover:text-white hover:bg-[#262A32] cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* Ask AETRIX Quoted Context Banner */}
+          <AnimatePresence>
+            {quotedContext && (
+              <motion.div
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 4 }}
+                className="flex items-center justify-between gap-2 mb-2 px-3 py-2 rounded-2xl bg-[#1C2027] border border-[#0A84FF]/45"
+                id="quoted-context-banner"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <MessageSquarePlus className="w-3.5 h-3.5 text-[#0A84FF] shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-semibold text-[#60B5FF] leading-tight">
+                      Ask AETRIX · Context attached
+                    </p>
+                    <p className="text-[11.5px] text-[#9BA3B4] truncate">
+                      {quotedContext.text.replace(/\s+/g, " ")}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setQuotedContext(null)}
+                  aria-label="Remove context"
+                  className="p-1 rounded-full text-[#9BA3B4] hover:text-white hover:bg-[#262A32] cursor-pointer shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
           {/* Selected AI Feature Chip (Google Stitch style) */}
           <AnimatePresence>
             {activeFeature && (
@@ -1547,131 +1999,29 @@ export default function AetrixChatWorkspace({
             )}
           </AnimatePresence>
 
-          {/* Blurred AI Features Overlay Sheet (Photos & Files removed) */}
-          <AnimatePresence>
-            {isAttachMenuOpen && (
-              <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4">
-                <motion.div
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.18 }}
-                  onClick={() => setIsAttachMenuOpen(false)}
-                  className="fixed inset-0 bg-[#10131B]/65 backdrop-blur-md"
-                />
-                <motion.div
-                  initial={{ opacity: 0, y: 20, scale: 0.96 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: 16, scale: 0.96 }}
-                  transition={{ duration: 0.2, ease: [0.2, 0, 0, 1] }}
-                  className="relative z-10 w-full max-w-md rounded-[26px] bg-[#181C23]/95 border border-[#31353D] shadow-[0_24px_60px_rgba(0,0,0,0.55)] p-4 mb-14 sm:mb-0"
-                  id="ai-features-overlay-sheet"
-                >
-                  <div className="flex items-center justify-between px-1 mb-3">
-                    <div>
-                      <h2 className="font-display text-[15px] text-[#E0E2ED] tracking-tight">
-                        AI Features
-                      </h2>
-                      <p className="text-[11px] text-[#8B91A0]">
-                        Choose a feature to add directly to chat
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setIsAttachMenuOpen(false)}
-                      aria-label="Close AI features"
-                      className="w-8 h-8 rounded-full bg-[#262A32] text-[#C0C6D6] hover:text-white flex items-center justify-center cursor-pointer"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2.5">
-                    {HOME_AI_FEATURES.map((feat) => {
-                      const isSelected = activeFeatureId === feat.id;
-                      return (
-                        <button
-                          key={feat.id}
-                          type="button"
-                          onClick={() => {
-                            setActiveFeatureId(feat.id);
-                            setIsAttachMenuOpen(false);
-                            setTimeout(() => inputRef.current?.focus(), 60);
-                          }}
-                          className={`flex flex-col items-start gap-1.5 p-3 rounded-2xl border text-left transition-all cursor-pointer ${
-                            isSelected
-                              ? "bg-[#0A84FF]/15 border-[#0A84FF] text-white"
-                              : "bg-[#1C2027] border-[#31353D] text-[#E0E2ED] hover:border-[#0A84FF]/60 hover:bg-[#262A32]"
-                          }`}
-                        >
-                          <div className="w-8 h-8 rounded-xl bg-[#0A84FF]/15 text-[#0A84FF] flex items-center justify-center">
-                            {feat.id === "code" && <Code2 className="w-4 h-4" />}
-                            {feat.id === "translate" && <Languages className="w-4 h-4" />}
-                            {feat.id === "summarize" && <FileText className="w-4 h-4" />}
-                            {feat.id === "study" && <BookOpen className="w-4 h-4" />}
-                            {feat.id === "write" && <PenLine className="w-4 h-4" />}
-                            {feat.id === "ideas" && <Lightbulb className="w-4 h-4" />}
-                          </div>
-                          <div>
-                            <div className="text-xs font-semibold leading-tight">
-                              {feat.label}
-                            </div>
-                            <div className="text-[10.5px] text-[#8B91A0] mt-0.5 leading-snug">
-                              {feat.description}
-                            </div>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {onOpenFeatures && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsAttachMenuOpen(false);
-                        onOpenFeatures();
-                      }}
-                      className="w-full mt-3 h-10 rounded-full bg-[#262A32] hover:bg-[#31353D] border border-[#31353D] text-xs font-medium text-[#E0E2ED] flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                    >
-                      <LayoutGrid className="w-3.5 h-3.5 text-[#0A84FF]" />
-                      <span>Browse all AI tools</span>
-                    </button>
-                  )}
-                </motion.div>
-              </div>
-            )}
-          </AnimatePresence>
-
-          {/* Rounded-Full Input Pill */}
+          {/* ChatGPT-style Multiline Composer */}
           <form
             id="prompt-form"
             onSubmit={(e) => {
               e.preventDefault();
               handleSend();
             }}
-            className={`flex items-center gap-2 w-full rounded-full bg-[#1C2027] border px-3 py-1.5 transition-all duration-150 ${
-              isSendPulsing
-                ? "border-[#0A84FF] ring-2 ring-[#0A84FF]/25"
-                : "border-[#31353D] focus-within:border-[#0A84FF] focus-within:ring-1 focus-within:ring-[#0A84FF]"
-            }`}
+            className="flex items-end gap-2 w-full rounded-[26px] bg-[#1C2027] border border-[#31353D] pl-3.5 pr-2 py-2 transition-colors duration-150"
           >
             <button
               type="button"
-              onClick={() => setIsAttachMenuOpen((v) => !v)}
-              aria-label="Open AI features"
+              disabled
+              aria-disabled="true"
+              aria-hidden="true"
+              tabIndex={-1}
               id="composer-ai-features-btn"
-              className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors shrink-0 cursor-pointer ${
-                isAttachMenuOpen
-                  ? "bg-[#0A84FF] text-white"
-                  : "text-[#E0E2ED] hover:bg-[#262A32]"
-              }`}
+              className="relative z-10 h-9 w-9 flex items-center justify-center bg-transparent text-[#E0E2ED] shrink-0 pointer-events-none select-none"
             >
-              <Plus className="w-5 h-5" strokeWidth={1.8} />
+              <Plus className="w-[22px] h-[22px]" strokeWidth={2} />
             </button>
 
             {isRecording ? (
-              <div className="flex-1 flex items-center justify-between px-2 py-1">
+              <div className="flex-1 flex items-center justify-between px-2 py-1.5">
                 <span className="text-xs font-medium text-rose-500">
                   Listening · <span className="font-mono tabular-nums">{formatDuration(recordingDuration)}</span>
                 </span>
@@ -1688,16 +2038,26 @@ export default function AetrixChatWorkspace({
                 ref={inputRef}
                 id="prompt-input"
                 rows={1}
+                enterKeyHint="enter"
                 value={inputText}
                 onChange={(e) => handleInputChange(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
+                  const isCoarsePointer =
+                    typeof window !== "undefined" &&
+                    window.matchMedia?.("(pointer: coarse)").matches;
+                  if (e.key === "Enter" && !e.shiftKey && !isCoarsePointer) {
                     e.preventDefault();
                     handleSend();
                   }
                 }}
-                placeholder={activeFeature ? activeFeature.placeholder : "Ask anything"}
-                className="flex-1 bg-transparent border-0 p-0 py-1.5 font-sans text-sm text-[#E0E2ED] placeholder:text-[#8B91A0] focus:ring-0 focus:outline-none resize-none max-h-[132px] leading-snug"
+                placeholder={
+                  editingComposerMsg
+                    ? "Edit your message..."
+                    : activeFeature
+                    ? activeFeature.placeholder
+                    : "Ask Aetrix"
+                }
+                className="flex-1 bg-transparent border-0 p-0 py-1.5 font-sans text-[15px] text-[#E0E2ED] placeholder:text-[#8B91A0] focus:ring-0 focus:outline-none resize-none min-h-[24px] max-h-[180px] overflow-y-auto overscroll-contain leading-[1.45] whitespace-pre-wrap break-words"
               />
             )}
 
@@ -1716,18 +2076,21 @@ export default function AetrixChatWorkspace({
                 <ArrowUp className="w-[18px] h-[18px]" strokeWidth={2.2} />
               </button>
             ) : (
-              <button
-                type="button"
-                onClick={toggleVoiceRecording}
-                aria-label="Voice input"
-                className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
-                  isRecording
-                    ? "bg-rose-500 text-white"
-                    : "text-[#E0E2ED] hover:bg-[#262A32]"
-                }`}
-              >
-                <Mic className="w-[19px] h-[19px]" strokeWidth={1.8} />
-              </button>
+              <div className="flex items-center gap-2.5 shrink-0 h-9">
+                <span className="h-[24px] w-[4px] rounded-full bg-[#4A4F5A] shrink-0" aria-hidden="true" />
+                <button
+                  type="button"
+                  onClick={toggleVoiceRecording}
+                  aria-label="Voice input"
+                  className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+                    isRecording
+                      ? "bg-rose-500 text-white"
+                      : "text-[#E0E2ED] hover:bg-[#262A32]"
+                  }`}
+                >
+                  <Mic className="w-[19px] h-[19px]" strokeWidth={1.8} />
+                </button>
+              </div>
             )}
           </form>
         </footer>
@@ -1765,6 +2128,102 @@ export default function AetrixChatWorkspace({
         className="hidden"
         multiple
       />
+
+      {/* Blurred AI Features Overlay Sheet (rendered at root level above header & BottomNav) */}
+      <AnimatePresence>
+        {isAttachMenuOpen && (
+          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.18 }}
+              onClick={() => setIsAttachMenuOpen(false)}
+              className="fixed inset-0 bg-[#10131B]/65 backdrop-blur-md"
+            />
+            <motion.div
+              initial={{ opacity: 0, y: 20, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 16, scale: 0.96 }}
+              transition={{ duration: 0.2, ease: [0.2, 0, 0, 1] }}
+              className="relative z-10 w-full max-w-md rounded-[26px] bg-[#181C23]/95 border border-[#31353D] shadow-[0_24px_60px_rgba(0,0,0,0.55)] p-4 mb-16 sm:mb-0"
+              id="ai-features-overlay-sheet"
+            >
+              <div className="flex items-center justify-between px-1 mb-3">
+                <div>
+                  <h2 className="font-display text-[15px] text-[#E0E2ED] tracking-tight">
+                    AI Features
+                  </h2>
+                  <p className="text-[11px] text-[#8B91A0]">
+                    Choose a feature to add directly to chat
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsAttachMenuOpen(false)}
+                  aria-label="Close AI features"
+                  className="w-8 h-8 rounded-full bg-[#262A32] text-[#C0C6D6] hover:text-white flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                {HOME_AI_FEATURES.map((feat) => {
+                  const isSelected = activeFeatureId === feat.id;
+                  return (
+                    <button
+                      key={feat.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveFeatureId(feat.id);
+                        setIsAttachMenuOpen(false);
+                        setTimeout(() => inputRef.current?.focus(), 60);
+                      }}
+                      className={`flex flex-col items-start gap-1.5 p-3 rounded-2xl border text-left transition-all cursor-pointer ${
+                        isSelected
+                          ? "bg-[#0A84FF]/15 border-[#0A84FF] text-white"
+                          : "bg-[#1C2027] border-[#31353D] text-[#E0E2ED] hover:border-[#0A84FF]/60 hover:bg-[#262A32]"
+                      }`}
+                    >
+                      <div className="w-8 h-8 rounded-xl bg-[#0A84FF]/15 text-[#0A84FF] flex items-center justify-center">
+                        {feat.id === "code" && <Code2 className="w-4 h-4" />}
+                        {feat.id === "translate" && <Languages className="w-4 h-4" />}
+                        {feat.id === "summarize" && <FileText className="w-4 h-4" />}
+                        {feat.id === "study" && <BookOpen className="w-4 h-4" />}
+                        {feat.id === "write" && <PenLine className="w-4 h-4" />}
+                        {feat.id === "ideas" && <Lightbulb className="w-4 h-4" />}
+                      </div>
+                      <div>
+                        <div className="text-xs font-semibold leading-tight">
+                          {feat.label}
+                        </div>
+                        <div className="text-[10.5px] text-[#8B91A0] mt-0.5 leading-snug">
+                          {feat.description}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {onOpenFeatures && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsAttachMenuOpen(false);
+                    onOpenFeatures();
+                  }}
+                  className="w-full mt-3 h-10 rounded-full bg-[#262A32] hover:bg-[#31353D] border border-[#31353D] text-xs font-medium text-[#E0E2ED] flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                >
+                  <LayoutGrid className="w-3.5 h-3.5 text-[#0A84FF]" />
+                  <span>Browse all AI tools</span>
+                </button>
+              )}
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* About Aetrix AI Modal */}
       <AnimatePresence>
@@ -1819,64 +2278,76 @@ export default function AetrixChatWorkspace({
         )}
       </AnimatePresence>
 
-      {/* Message Options Sheet */}
+      {/* User Message Contextual Long-Press Menu */}
       <AnimatePresence>
-        {isMessageMenuOpen && selectedMsgForMenu && (
+        {isMessageMenuOpen && selectedMsgForMenu && selectedMsgForMenu.role === "user" && (
           <>
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              onClick={() => setIsMessageMenuOpen(false)}
-              className="fixed inset-0 bg-[#10131B]/40 backdrop-blur-xs z-50"
+              transition={{ duration: 0.14 }}
+              onClick={closeMessageContextMenu}
+              onTouchStart={closeMessageContextMenu}
+              className="fixed inset-0 bg-[#10131B]/45 backdrop-blur-[2px] z-50"
             />
             <motion.div
-              initial={{ y: "100%" }}
-              animate={{ y: 0 }}
-              exit={{ y: "100%" }}
-              transition={{ type: "spring", damping: 28, stiffness: 260 }}
-              className="fixed bottom-0 left-0 right-0 bg-white dark:bg-[#1C2027] border-t border-[#E0E2ED] dark:border-[#31353D] rounded-t-[28px] z-50 p-5 flex flex-col items-center"
+              role="menu"
+              id="message-context-menu"
+              initial={{ opacity: 0, scale: 0.94, y: 6 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 4 }}
+              transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}
+              style={{
+                left: contextMenuPos?.left ?? 16,
+                top: contextMenuPos?.top ?? 120,
+              }}
+              className="fixed z-50 w-[224px] rounded-2xl bg-[#1C2027]/98 border border-[#31353D] shadow-[0_18px_48px_rgba(0,0,0,0.65)] py-1.5 overflow-hidden backdrop-blur-md"
             >
-              <div className="w-10 h-1 bg-[#E0E2ED] dark:bg-[#414754] rounded-full mb-4" />
-              <div className="w-full max-w-md flex flex-col gap-2">
-                {selectedMsgForMenu.role === "user" && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingMsgContent(selectedMsgForMenu.content);
-                      setIsEditingMsg(true);
-                      setIsMessageMenuOpen(false);
-                    }}
-                    className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-xs font-medium bg-[#F4F5F7] dark:bg-[#262A32] text-[#181C23] dark:text-[#E0E2ED] cursor-pointer"
-                  >
-                    <Edit3 className="w-4 h-4 text-[#0A84FF]" />
-                    <span>Edit Message</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    copyToClipboard(selectedMsgForMenu.content);
-                    setIsMessageMenuOpen(false);
-                  }}
-                  className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-xs font-medium bg-[#F4F5F7] dark:bg-[#262A32] text-[#181C23] dark:text-[#E0E2ED] cursor-pointer"
-                >
-                  <Copy className="w-4 h-4 text-[#0A84FF]" />
-                  <span>Copy Message</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectableText(selectedMsgForMenu.content);
-                    setIsSelectTextOpen(true);
-                    setIsMessageMenuOpen(false);
-                  }}
-                  className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-xs font-medium bg-[#F4F5F7] dark:bg-[#262A32] text-[#181C23] dark:text-[#E0E2ED] cursor-pointer"
-                >
-                  <FileText className="w-4 h-4 text-[#0A84FF]" />
-                  <span>Select Text</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                role="menuitem"
+                id="ctx-user-copy"
+                onClick={() => {
+                  copyToClipboard(selectedMsgForMenu.content, selectedMsgForMenu.id);
+                  closeMessageContextMenu();
+                }}
+                className="w-full flex items-center gap-3 px-4 py-3 text-[14px] font-medium text-[#E8EAF2] hover:bg-[#262A32] active:bg-[#2E333E] transition-colors cursor-pointer text-left"
+              >
+                <Copy className="w-4 h-4 text-[#0A84FF] shrink-0" />
+                <span>Copy</span>
+              </button>
+              <div className="h-px bg-[#2A2F3A] mx-3" />
+              <button
+                type="button"
+                role="menuitem"
+                id="ctx-user-select-text"
+                onClick={() => {
+                  setSelectableText(selectedMsgForMenu.content);
+                  setSelectTextMode("partial");
+                  setIsSelectTextOpen(true);
+                  closeMessageContextMenu();
+                }}
+                className="w-full flex items-center gap-3 px-4 py-3 text-[14px] font-medium text-[#E8EAF2] hover:bg-[#262A32] active:bg-[#2E333E] transition-colors cursor-pointer text-left"
+              >
+                <TextSelect className="w-4 h-4 text-[#0A84FF] shrink-0" />
+                <span>Select Text</span>
+              </button>
+              <div className="h-px bg-[#2A2F3A] mx-3" />
+              <button
+                type="button"
+                role="menuitem"
+                id="ctx-user-edit"
+                onClick={() => {
+                  const target = selectedMsgForMenu;
+                  closeMessageContextMenu();
+                  loadMessageIntoComposer(target);
+                }}
+                className="w-full flex items-center gap-3 px-4 py-3 text-[14px] font-medium text-[#E8EAF2] hover:bg-[#262A32] active:bg-[#2E333E] transition-colors cursor-pointer text-left"
+              >
+                <Pencil className="w-4 h-4 text-[#0A84FF] shrink-0" />
+                <span>Edit Message</span>
+              </button>
             </motion.div>
           </>
         )}
@@ -1959,47 +2430,82 @@ export default function AetrixChatWorkspace({
                 <button
                   type="button"
                   onClick={handleSaveEditMessage}
-                  className="px-5 py-2 rounded-full text-xs font-medium bg-[#141416] dark:bg-[#0A84FF] text-white cursor-pointer"
+                  className="px-4 py-2 rounded-full text-xs font-medium bg-[#262A32] border border-[#31353D] text-[#E0E2ED] hover:bg-[#31353D] cursor-pointer"
                 >
                   Save
                 </button>
+                {selectedMsgForMenu?.role === "user" && (
+                  <button
+                    type="button"
+                    disabled={isActiveConvBusy || !editingMsgContent.trim()}
+                    onClick={handleSaveAndResendMessage}
+                    className="px-5 py-2 rounded-full text-xs font-medium bg-[#0A84FF] hover:bg-[#0A84FF]/90 disabled:opacity-50 text-white cursor-pointer"
+                  >
+                    Save &amp; Send
+                  </button>
+                )}
               </div>
             </motion.div>
           </div>
         )}
       </AnimatePresence>
 
-      {/* Select Text Modal */}
+      {/* Select Text / Select All Modal */}
       <AnimatePresence>
         {isSelectTextOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#10131B]/45 backdrop-blur-xs">
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#10131B]/60 backdrop-blur-xs"
+            onClick={() => setIsSelectTextOpen(false)}
+          >
             <motion.div
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
-              className="w-full max-w-md bg-white dark:bg-[#1C2027] border border-[#E0E2ED] dark:border-[#31353D] rounded-[24px] p-5 space-y-4 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md bg-[#1C2027] border border-[#31353D] rounded-[24px] p-5 space-y-4 shadow-2xl"
+              id="select-text-modal"
             >
-              <h3 className="text-sm font-semibold text-[#181C23] dark:text-[#E0E2ED]">Select Text</h3>
-              <div className="bg-[#F4F5F7] dark:bg-[#181C23] border border-[#E0E2ED] dark:border-[#31353D] rounded-2xl p-3 text-xs text-[#181C23] dark:text-[#E0E2ED] max-h-60 overflow-y-auto whitespace-pre-wrap select-text">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-semibold text-[#E8EAF2]">
+                  {selectTextMode === "all" ? "Select All" : "Select Text"}
+                </h3>
+                <span className="text-[11px] text-[#8B91A0]">
+                  {selectTextMode === "all"
+                    ? "All text selected"
+                    : "Hold & drag to select part"}
+                </span>
+              </div>
+              <div
+                ref={selectableDivRef}
+                className="bg-[#14171D] border border-[#31353D] rounded-2xl p-3.5 text-[14.5px] leading-relaxed text-[#E8EAF2] max-h-72 overflow-y-auto whitespace-pre-wrap select-text selection:bg-[#0A84FF]/40 selection:text-white"
+              >
                 {selectableText}
               </div>
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    copyToClipboard(selectableText);
-                    setIsSelectTextOpen(false);
-                  }}
-                  className="px-5 py-2 rounded-full text-xs font-medium bg-[#141416] dark:bg-[#0A84FF] text-white cursor-pointer"
+                  onClick={() => setIsSelectTextOpen(false)}
+                  className="px-4 py-2 rounded-full text-xs font-medium bg-[#262A32] hover:bg-[#31353D] text-[#C0C6D6] cursor-pointer"
                 >
-                  Copy All
+                  Close
                 </button>
                 <button
                   type="button"
-                  onClick={() => setIsSelectTextOpen(false)}
-                  className="px-4 py-2 rounded-full text-xs font-medium bg-[#F4F5F7] dark:bg-[#262A32] text-[#5B5E67] dark:text-[#C0C6D6] cursor-pointer"
+                  onClick={() => {
+                    const selected =
+                      typeof window !== "undefined"
+                        ? window.getSelection()?.toString() || ""
+                        : "";
+                    const toCopy =
+                      selectTextMode === "partial" && selected.trim()
+                        ? selected
+                        : selectableText;
+                    copyToClipboard(toCopy);
+                    setIsSelectTextOpen(false);
+                  }}
+                  className="px-5 py-2 rounded-full text-xs font-medium bg-[#0A84FF] hover:bg-[#0073E0] text-white cursor-pointer"
                 >
-                  Close
+                  {selectTextMode === "all" ? "Copy All" : "Copy"}
                 </button>
               </div>
             </motion.div>

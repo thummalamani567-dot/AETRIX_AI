@@ -52,7 +52,8 @@ service cloud.firestore {
 
       // User's private chat sessions subcollection
       match /chats/{chatId} {
-        allow get, list: if isValidId(userId) && isValidId(chatId) && isOwner(userId);
+        allow get: if isValidId(userId) && isValidId(chatId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
 
         allow create: if isValidId(userId) && isValidId(chatId) && isOwner(userId)
                       && incoming().userId == userId;
@@ -62,6 +63,89 @@ service cloud.firestore {
 
         allow delete: if isValidId(userId) && isValidId(chatId) && isOwner(userId);
       }
+    }
+
+    // Verified administrator helper for API Hub management
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'manithummala567@gmail.com';
+    }
+
+    function hasNoRawSecrets() {
+      return !incoming().keys().hasAny([
+        'apiKey',
+        'oauthToken',
+        'customHeaderValue',
+        'secret',
+        'privateKey',
+        'clientSecret',
+        'password'
+      ]);
+    }
+
+    // API Hub public catalog registry (admin write only)
+    match /api_registry/{apiId} {
+      allow get: if isValidId(apiId);
+      allow list: if true;
+      allow create, update: if isValidId(apiId)
+                            && isAdmin()
+                            && hasNoRawSecrets()
+                            && incoming().id == apiId
+                            && incoming().name is string
+                            && incoming().name.size() <= 120
+                            && incoming().category is string
+                            && incoming().category.size() <= 80
+                            && incoming().enabled is bool;
+      allow delete: if isValidId(apiId) && isAdmin();
+    }
+
+    // API Hub categories (admin write only)
+    match /api_categories/{categoryId} {
+      allow get: if isValidId(categoryId);
+      allow list: if true;
+      allow create, update: if isValidId(categoryId)
+                            && isAdmin()
+                            && incoming().id == categoryId
+                            && incoming().name is string
+                            && incoming().name.size() <= 80;
+      allow delete: if isValidId(categoryId) && isAdmin();
+    }
+
+    // API Hub credential metadata ONLY (admin read/write; raw secrets strictly forbidden)
+    match /api_credentials/{apiId} {
+      allow get: if isValidId(apiId) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(apiId)
+                            && isAdmin()
+                            && hasNoRawSecrets()
+                            && incoming().apiId == apiId
+                            && incoming().hasApiKey is bool
+                            && incoming().hasOAuthToken is bool;
+      allow delete: if isValidId(apiId) && isAdmin();
+    }
+
+    // API Hub usage logs (admin read/write)
+    match /api_usage_logs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId)
+                    && isAdmin()
+                    && incoming().id == logId
+                    && incoming().apiId is string
+                    && incoming().apiId.size() <= 128;
+      allow update, delete: if false;
+    }
+
+    // API Hub global configuration (admin write only)
+    match /api_config/{configId} {
+      allow get: if isValidId(configId);
+      allow list: if true;
+      allow create, update: if isValidId(configId)
+                            && isAdmin()
+                            && hasNoRawSecrets()
+                            && incoming().id == configId;
+      allow delete: if false;
     }
   }
 }

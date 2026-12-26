@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { ArrowLeft, User, Lock, Eye, EyeOff, Mail } from "lucide-react";
 import { motion } from "motion/react";
 import AetrixLogo from "./AetrixLogo";
-import { getSupabase, isSupabaseConfigured } from "../supabase";
+import { getSupabase, isSupabaseConfigured, isSupabaseNetworkError } from "../supabase";
 import { signInWithGoogle, saveUserProfile } from "../firebase";
 
 interface AetrixSignUpProps {
@@ -126,11 +126,11 @@ export default function AetrixSignUp({ onBack, onSignUpSuccess, onNavigateToLogi
       });
 
       if (authError) {
-        const msg = authError.message || "Registration failed.";
-        if (msg.includes("Failed to fetch") || msg.includes("network_error") || msg.includes("503")) {
-          setError("The database service is currently offline. Please register with Google or continue as Guest.");
+        if (isSupabaseNetworkError(authError)) {
+          console.warn("Email registration service unreachable:", authError?.name || authError?.status || authError?.message);
+          setError("Email sign-up service is currently unavailable. Please use Sign up with Google or Continue as Guest.");
         } else {
-          setError(msg);
+          setError(authError.message || "Registration failed.");
         }
         setIsLoading(false);
         return;

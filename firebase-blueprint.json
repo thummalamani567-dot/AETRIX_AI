@@ -70,6 +70,89 @@
         }
       },
       "required": ["id", "userId", "title"]
+    },
+    "ApiEntry": {
+      "title": "ApiEntry",
+      "description": "Public API registry entry synced from github.com/public-apis/public-apis",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 80 },
+        "categoryId": { "type": "string", "maxLength": 64 },
+        "description": { "type": "string", "maxLength": 400 },
+        "baseUrl": { "type": "string", "maxLength": 500 },
+        "docUrl": { "type": "string", "maxLength": 500 },
+        "authType": { "type": "string", "maxLength": 32 },
+        "httpsSupport": { "type": "boolean" },
+        "corsSupport": { "type": "string", "maxLength": 16 },
+        "pricingStatus": { "type": "string", "maxLength": 16 },
+        "status": { "type": "string", "maxLength": 20 },
+        "enabled": { "type": "boolean" },
+        "isVerified": { "type": "boolean" },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["id", "name", "category", "categoryId", "baseUrl", "status", "enabled"]
+    },
+    "ApiCategory": {
+      "title": "ApiCategory",
+      "description": "Aggregated category metadata for the API Hub registry",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 80 },
+        "totalCount": { "type": "number" },
+        "enabledCount": { "type": "number" },
+        "activeCount": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["id", "name", "totalCount"]
+    },
+    "ApiCredentialMeta": {
+      "title": "ApiCredentialMeta",
+      "description": "Metadata-only credential status (no raw API keys or OAuth secrets stored in Firestore)",
+      "type": "object",
+      "properties": {
+        "apiId": { "type": "string", "maxLength": 128 },
+        "hasApiKey": { "type": "boolean" },
+        "apiKeyHint": { "type": "string", "maxLength": 24 },
+        "hasOAuthToken": { "type": "boolean" },
+        "oauthHint": { "type": "string", "maxLength": 24 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["apiId", "hasApiKey", "hasOAuthToken"]
+    },
+    "ApiUsageLog": {
+      "title": "ApiUsageLog",
+      "description": "Gateway execution and monitoring log entry",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "apiId": { "type": "string", "maxLength": 128 },
+        "apiName": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "maxLength": 24 },
+        "latencyMs": { "type": "number" },
+        "cacheHit": { "type": "boolean" },
+        "requestedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["id", "apiId", "status", "latencyMs", "requestedAt"]
+    },
+    "ApiConfiguration": {
+      "title": "ApiConfiguration",
+      "description": "Global API Hub gateway, sync, and AI tool routing configuration",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "defaultTimeoutMs": { "type": "number" },
+        "defaultRateLimitPerMin": { "type": "number" },
+        "defaultCacheTtlSeconds": { "type": "number" },
+        "autoSyncEnabled": { "type": "boolean" },
+        "syncIntervalHours": { "type": "number" },
+        "aiToolRoutingEnabled": { "type": "boolean" },
+        "lastSyncedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["id", "defaultTimeoutMs", "defaultRateLimitPerMin"]
     }
   },
   "firestore": {
@@ -80,6 +163,26 @@
     "/users/{userId}/chats/{chatId}": {
       "schema": "ChatSession",
       "description": "Stores chat history sessions belonging to the user"
+    },
+    "/api_registry/{apiId}": {
+      "schema": "ApiEntry",
+      "description": "Public API catalog registry entries"
+    },
+    "/api_categories/{categoryId}": {
+      "schema": "ApiCategory",
+      "description": "Aggregated API categories"
+    },
+    "/api_credentials/{apiId}": {
+      "schema": "ApiCredentialMeta",
+      "description": "Admin-only credential metadata flags (raw secrets remain server-side encrypted)"
+    },
+    "/api_usage_logs/{logId}": {
+      "schema": "ApiUsageLog",
+      "description": "API Gateway usage and latency logs"
+    },
+    "/api_config/{configId}": {
+      "schema": "ApiConfiguration",
+      "description": "Global API Hub gateway and sync settings"
     }
   }
 }

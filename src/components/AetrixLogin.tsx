@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { ArrowLeft, Lock, Eye, EyeOff, Mail, Database, ExternalLink, RefreshCw } from "lucide-react";
 import { motion } from "motion/react";
 import AetrixLogo from "./AetrixLogo";
-import { getSupabase, isSupabaseConfigured } from "../supabase";
+import { getSupabase, isSupabaseConfigured, isSupabaseNetworkError } from "../supabase";
 import { signInWithGoogle, saveUserProfile } from "../firebase";
 
 interface AetrixLoginProps {
@@ -106,21 +106,22 @@ export default function AetrixLogin({ onBack, onLoginSuccess, onNavigateToSignUp
       });
 
       if (authError) {
-        console.error("Sign-in error:", authError);
-        const msg = authError.message || "Invalid login credentials.";
-        if (msg.includes("Failed to fetch") || msg.includes("network_error") || msg.includes("503")) {
-          setError("The database service is currently offline or unreachable. Please sign in with Google or continue as Guest.");
-        } else {
-          setError(msg);
-        }
-        
-        const isEmailNotConfirmed = authError.message?.toLowerCase().includes("email not confirmed") || 
-                                    authError.message?.toLowerCase().includes("confirm");
-        if (isEmailNotConfirmed) {
-          setShowResend(true);
-        } else {
+        if (isSupabaseNetworkError(authError)) {
+          console.warn("Email auth service unreachable:", authError?.name || authError?.status || authError?.message);
+          setError("Email sign-in service is currently unavailable. Please use Continue with Google or Continue as Guest.");
           setShowResend(false);
+          setIsLoading(false);
+          return;
         }
+
+        console.warn("Sign-in declined:", authError?.message || authError);
+        const msg = authError.message || "Invalid login credentials.";
+        setError(msg);
+
+        const isEmailNotConfirmed =
+          msg.toLowerCase().includes("email not confirmed") ||
+          msg.toLowerCase().includes("confirm");
+        setShowResend(isEmailNotConfirmed);
         setIsLoading(false);
         return;
       }
@@ -129,9 +130,8 @@ export default function AetrixLogin({ onBack, onLoginSuccess, onNavigateToSignUp
       const user = data.user || session?.user;
 
       if (session && user) {
-        console.log("Login successful for user:", user.email);
         const name = user.user_metadata?.full_name || user.email?.split("@")[0] || "AETRIX User";
-        
+
         onLoginSuccess(
           user.email || "",
           session.access_token,
@@ -144,9 +144,9 @@ export default function AetrixLogin({ onBack, onLoginSuccess, onNavigateToSignUp
       }
       setIsLoading(false);
     } catch (err: any) {
-      console.error("Unexpected error during login:", err);
+      console.warn("Email login request failed:", err?.message || err);
       setIsLoading(false);
-      setError("Unable to reach authentication server. Please sign in with Google or continue as Guest.");
+      setError("Email sign-in service is currently unavailable. Please use Continue with Google or Continue as Guest.");
     }
   };
 
@@ -164,12 +164,16 @@ export default function AetrixLogin({ onBack, onLoginSuccess, onNavigateToSignUp
         }
       });
       if (resendError) {
-        setResendStatus(`Failed to resend: ${resendError.message}`);
+        if (isSupabaseNetworkError(resendError)) {
+          setResendStatus("Email service is currently unavailable. Please use Continue with Google or Continue as Guest.");
+        } else {
+          setResendStatus(`Failed to resend: ${resendError.message}`);
+        }
       } else {
         setResendStatus("Confirmation email resent successfully! Please check your inbox and spam folders.");
       }
     } catch (err: any) {
-      setResendStatus(`Error: ${err.message || "Unable to resend confirmation email."}`);
+      setResendStatus("Email service is currently unavailable. Please try again later or use Continue with Google.");
     } finally {
       setIsResending(false);
     }

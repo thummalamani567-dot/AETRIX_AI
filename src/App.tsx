@@ -17,6 +17,7 @@ import AetrixProfile from "./components/AetrixProfile";
 import AetrixSettings from "./components/AetrixSettings";
 import AetrixProjects from "./components/AetrixProjects";
 import AetrixLibrary from "./components/AetrixLibrary";
+import AetrixApiHub from "./components/apiHub/AetrixApiHub";
 import Toast, { ToastMessage } from "./components/Toast";
 import { ThemeProvider } from "./context/ThemeContext";
 import { ChatStoreProvider } from "./context/ChatStoreContext";
@@ -141,7 +142,7 @@ function SplashScreen({ userName, onContinue }: { userName?: string; onContinue:
           className="min-w-[60px] h-[42px] rounded-full bg-[#F4F5F7] dark:bg-[#1C2027] flex items-center justify-center transition-transform active:scale-95 cursor-pointer"
           aria-label="Cloud"
         >
-          <AetrixCloudMark className="w-6 h-5" variant="blue" />
+          <AetrixCloudMark className="w-6 h-6" variant="blue" />
         </button>
         <button
           type="button"
@@ -176,6 +177,7 @@ const VALID_PATHS = [
   "/profile",
   "/settings",
   "/projects",
+  "/api-hub",
 ];
 
 function AppShell() {
@@ -542,6 +544,16 @@ function AppShell() {
       return <AetrixProjects onBack={() => navigate("/chat")} addToast={addToast} />;
     }
 
+    if (currentPath === "/api-hub") {
+      return (
+        <AetrixApiHub
+          onBack={() => navigate("/chat")}
+          onOpenLogin={() => navigate("/login")}
+          addToast={addToast}
+        />
+      );
+    }
+
     if (currentPath === "/features") {
       return (
         <AetrixFeaturesPage
@@ -593,6 +605,7 @@ function AppShell() {
           onOpenLibrary={() => navigate("/library")}
           onOpenFeatures={() => navigate("/features")}
           onOpenProjects={() => navigate("/projects")}
+          onOpenApiHub={() => navigate("/api-hub")}
           onOpenProfile={() => navigate("/profile")}
           onOpenSettings={() => navigate("/settings")}
         />

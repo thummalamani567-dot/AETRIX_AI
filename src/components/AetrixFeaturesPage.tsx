@@ -280,7 +280,7 @@ export default function AetrixFeaturesPage({ onBack, onSelectTool, userName = "A
         <header className="flex items-center justify-between mb-8" id="features-header">
           <div className="flex items-center gap-2">
             <div className="w-9 h-9 rounded-full bg-[#E6F1FF] dark:bg-[#1C2027] border border-transparent dark:border-[#31353D] flex items-center justify-center">
-              <AetrixCloudMark className="w-6 h-5" variant="blue" />
+              <AetrixCloudMark className="w-6 h-6" variant="blue" />
             </div>
             <span className="font-bold tracking-tight text-base text-[#181C23] dark:text-[#E0E2ED] font-display">
               Aetrix <span className="text-[#0A84FF]">AI</span>

@@ -181,6 +181,7 @@ function sanitizeMessagesForCloud(messages: ChatMessage[]): Array<{
   timestamp: string;
   imageName?: string;
   imageNames?: string[];
+  richContent?: ChatMessage["richContent"];
   isError?: boolean;
 }> {
   return messages.slice(-80).map((m) => {
@@ -191,6 +192,7 @@ function sanitizeMessagesForCloud(messages: ChatMessage[]): Array<{
       timestamp: string;
       imageName?: string;
       imageNames?: string[];
+      richContent?: ChatMessage["richContent"];
       isError?: boolean;
     } = {
       id: m.id,
@@ -200,6 +202,7 @@ function sanitizeMessagesForCloud(messages: ChatMessage[]): Array<{
     };
     if (m.imageName) clean.imageName = m.imageName;
     if (m.imageNames && m.imageNames.length > 0) clean.imageNames = m.imageNames;
+    if (m.richContent) clean.richContent = m.richContent;
     if (m.isError) clean.isError = true;
     return clean;
   });

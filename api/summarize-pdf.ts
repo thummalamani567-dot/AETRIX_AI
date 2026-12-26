@@ -46,7 +46,7 @@ export default async function handler(req: any, res: any) {
     }`;
 
     const interaction = await ai.interactions.create({
-      model: "gemini-helium",
+      model: "gemini-3.5-flash-lite",
       input: summaryPrompt,
       system_instruction:
         "You are a professional PDF analyzer. Give a sleek executive summary with bullet points, structured sections, and a key findings section.",

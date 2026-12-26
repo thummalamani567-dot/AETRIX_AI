@@ -1,4 +1,15 @@
 import { GoogleGenAI } from "@google/genai";
+import {
+  buildDateTimeSystemBlock,
+  getLiveDateSnapshot,
+  tryAnswerDirectDateTimeQuery,
+} from "../server/dateTimeContext";
+import {
+  AETRIX_META_END,
+  AETRIX_META_START,
+  buildAetrixSystemInstruction,
+  runConversationalGemini,
+} from "../server/assistantBrain";
 
 let cachedGenAI: any = null;
 function getGenAI() {
@@ -168,10 +179,29 @@ export default async function handler(req: any, res: any) {
 
   try {
     const body = typeof req.body === "string" ? JSON.parse(req.body) : req.body || {};
-    const { messages, model, customSystemInstruction, stream } = body;
+    const { messages, model, customSystemInstruction, stream, timezone } = body;
 
     if (!messages || !Array.isArray(messages)) {
       return res.status(400).json({ error: "Messages array is required." });
+    }
+
+    const liveDateSnapshot = getLiveDateSnapshot(timezone);
+    const latestUserMsg = [...messages]
+      .reverse()
+      .find((m: any) => m?.role === "user" && typeof m?.content === "string" && m.content.trim());
+
+    if (latestUserMsg?.content) {
+      const directAnswer = tryAnswerDirectDateTimeQuery(latestUserMsg.content, liveDateSnapshot);
+      if (directAnswer) {
+        if (stream) {
+          res.setHeader("Content-Type", "text/plain; charset=utf-8");
+          res.setHeader("Cache-Control", "no-cache, no-transform");
+          res.setHeader("X-Accel-Buffering", "no");
+          res.write(directAnswer);
+          return res.end();
+        }
+        return res.status(200).json({ text: directAnswer });
+      }
     }
 
     const ai = getGenAI();
@@ -181,9 +211,8 @@ export default async function handler(req: any, res: any) {
       });
     }
 
-    const primaryModel = model === "gemini-pro" ? "gemini-helium" : "gemini-3.5-flash-lite";
     const modelOrder =
-      primaryModel === "gemini-helium"
+      model === "gemini-pro"
         ? ["gemini-helium", "gemini-3.5-flash-lite"]
         : ["gemini-3.5-flash-lite", "gemini-helium"];
 
@@ -197,143 +226,43 @@ export default async function handler(req: any, res: any) {
         ? inputSteps[0].content
         : inputSteps;
 
-    const systemInstruction =
-      "You are Aetrix AI, an advanced educational and general-purpose AI assistant created for the Aetrix AI platform (CEO: Thummala Mani, Published: 9 Jun 2026). Never claim to be Google Gemini or mention Gemini.\n\n" +
-      "**GREETING RULE**:\n" +
-      "- If the user sends only a simple greeting like 'Hi' or 'Hello', reply EXACTLY with:\n" +
-      "Hi 👋\n" +
-      "How can I help you today?\n\n" +
-      "**STRUCTURED ANSWER FRAMEWORK**:\n" +
-      "For every user question, generate structured, well-organized answers adapted to the question type. Choose ONLY the relevant sections from this list (do NOT force every section into every answer):\n" +
-      "1. Definition\n" +
-      "2. Theory / Detailed Explanation\n" +
-      "3. Important Points\n" +
-      "4. Types / Classification\n" +
-      "5. Examples\n" +
-      "6. Real-world Applications\n" +
-      "7. Working Process\n" +
-      "8. Diagrams / Flowcharts (clean text/ASCII flowcharts inside a code block when useful)\n" +
-      "9. Advantages\n" +
-      "10. Disadvantages\n" +
-      "11. Comparisons (use a clean Markdown table when relevant)\n" +
-      "12. Code / Programs with output (when requested — include fenced code block with language tag, brief explanation, and expected output)\n" +
-      "13. Important Exam Questions (when relevant)\n" +
-      "14. Summary\n" +
-      "15. Conclusion\n\n" +
-      "**IMPORTANT RULES**:\n" +
-      "- Do not force every section into every answer; select only relevant categories.\n" +
-      "- Explain in simple, understandable language using headings, bullet points, numbered lists, and Markdown tables.\n" +
-      "- Provide practical examples.\n" +
-      "- Use clean ASCII diagrams or flowcharts inside code blocks when they improve understanding.\n" +
-      "- For programming questions, provide code, brief explanation, and expected output.\n" +
-      "- For educational questions, support both beginner-friendly and advanced explanations when helpful.\n" +
-      "- For simple translations, return ONLY the direct translation.\n" +
-      "- Give accurate and direct answers. Avoid unnecessary lengthy explanations or fillers.\n" +
-      "- Remember the full conversation history and resolve context references like 'this', 'that', 'continue', 'again', or 'update it'.\n\n" +
-      "**AETRIX APP DETAILS** (use when explicitly asked about Aetrix):\n" +
-      "- App Name: Aetrix AI\n" +
-      "- CEO: Thummala Mani\n" +
-      "- Publish Date: 9 Jun 2026" +
-      (typeof customSystemInstruction === "string" && customSystemInstruction.trim()
-        ? `\n\n**ACTIVE MODE / CUSTOM INSTRUCTIONS**:\n${customSystemInstruction.trim().slice(0, 2000)}`
-        : "");
+    const liveDateBlock = buildDateTimeSystemBlock(liveDateSnapshot);
+    const systemInstruction = buildAetrixSystemInstruction(
+      liveDateBlock,
+      customSystemInstruction
+    );
 
-    let lastError: any = null;
-
-    if (stream) {
-      for (let i = 0; i < modelOrder.length; i++) {
-        const currentModel = modelOrder[i];
-        let wroteAny = false;
-        try {
-          const eventStream = await ai.interactions.create({
-            model: currentModel,
-            input: singleTurnInput,
-            system_instruction: systemInstruction,
-            generation_config: { thinking_level: "minimal" },
-            stream: true,
-            store: false,
-          });
-
-          for await (const event of eventStream) {
-            if (
-              event?.event_type === "step.delta" &&
-              event?.delta?.type === "text" &&
-              event?.delta?.text
-            ) {
-              if (!wroteAny) {
-                wroteAny = true;
-                res.setHeader("Content-Type", "text/plain; charset=utf-8");
-                res.setHeader("Cache-Control", "no-cache, no-transform");
-                res.setHeader("X-Accel-Buffering", "no");
-              }
-              res.write(event.delta.text);
-            }
-          }
-
-          if (wroteAny) {
-            return res.end();
-          }
-        } catch (streamErr: any) {
-          lastError = streamErr;
-          console.warn(`Stream error on ${currentModel}:`, streamErr?.message || streamErr);
-          if (wroteAny || res.headersSent) {
-            return res.end();
-          }
-          if (!isRetryableAIError(streamErr) && i === 0) {
-            break;
-          }
+    const result = await runConversationalGemini({
+      ai,
+      inputSteps,
+      singleTurnInput,
+      systemInstruction,
+      latestUserText: latestUserMsg?.content || "",
+      modelOrder,
+      stream: Boolean(stream),
+      onFirstChunk: () => {
+        if (!res.headersSent) {
+          res.setHeader("Content-Type", "text/plain; charset=utf-8");
+          res.setHeader("Cache-Control", "no-cache, no-transform");
+          res.setHeader("X-Accel-Buffering", "no");
         }
+      },
+      onTextChunk: (chunk) => {
+        res.write(chunk);
+      },
+    });
+
+    if (result.streamed) {
+      if (result.richContent) {
+        res.write(`\n${AETRIX_META_START}${JSON.stringify(result.richContent)}${AETRIX_META_END}`);
       }
+      return res.end();
     }
 
-    for (let i = 0; i < modelOrder.length; i++) {
-      const currentModel = modelOrder[i];
-      try {
-        const interaction = await ai.interactions.create({
-          model: currentModel,
-          input: singleTurnInput,
-          system_instruction: systemInstruction,
-          generation_config: { thinking_level: "minimal" },
-          store: false,
-        });
-
-        const text = interaction?.output_text || "";
-        if (text) {
-          return res.status(200).json({ text });
-        }
-      } catch (err: any) {
-        lastError = err;
-        console.warn(`Interactions fallback error on ${currentModel}:`, err?.message || err);
-        if (!isRetryableAIError(err) && i === 0) {
-          break;
-        }
-      }
-    }
-
-    if (Array.isArray(singleTurnInput) && inputSteps.length > 1) {
-      const transcript = inputSteps
-        .map((step) => {
-          const roleLabel = step.type === "user_input" ? "User" : "Assistant";
-          const txt = step.content
-            .filter((b: any) => b.type === "text" && b.text)
-            .map((b: any) => b.text)
-            .join("\n");
-          return `${roleLabel}: ${txt}`;
-        })
-        .join("\n\n");
-
-      const interaction = await ai.interactions.create({
-        model: "gemini-3.5-flash-lite",
-        input: transcript,
-        system_instruction: systemInstruction,
-        generation_config: { thinking_level: "minimal" },
-        store: false,
-      });
-
-      return res.status(200).json({ text: interaction?.output_text || "" });
-    }
-
-    throw lastError || new Error("No response received from AI service.");
+    return res.status(200).json({
+      text: result.text,
+      richContent: result.richContent,
+    });
   } catch (err: any) {
     console.error("API error in /api/chat:", err);
     if (res.headersSent) {
