@@ -2,14 +2,23 @@
   "buildCommand": "vite build",
   "outputDirectory": "dist",
   "functions": {
+    "api/chat.ts": {
+      "maxDuration": 60,
+      "includeFiles": "data/api-hub/**"
+    },
+    "api/generate-image.ts": {
+      "maxDuration": 60
+    },
+    "api/summarize-pdf.ts": {
+      "maxDuration": 60
+    },
     "api/hub.ts": {
+      "maxDuration": 30,
       "includeFiles": "data/api-hub/**"
     }
   },
   "rewrites": [
     { "source": "/api/hub/(.*)", "destination": "/api/hub?route=$1" },
-    { "source": "/api/time", "destination": "/api/time" },
-    { "source": "/api/(.*)", "destination": "/api/$1" },
     { "source": "/((?!api/|assets/).*)", "destination": "/index.html" }
   ]
 }

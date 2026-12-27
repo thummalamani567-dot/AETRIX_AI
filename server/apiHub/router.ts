@@ -11,10 +11,10 @@ import {
   saveCredentials,
   updateApi,
   updateConfig,
-} from "./registryStore";
-import { reschedulePeriodicSync, syncFromPublicApisRepo } from "./repoSync";
-import { executeApiRequest, testApiEntry } from "./gateway";
-import { requireApiHubAdmin, verifyFirebaseIdToken, isRequestAdminEmail } from "./security";
+} from "./registryStore.js";
+import { reschedulePeriodicSync, syncFromPublicApisRepo } from "./repoSync.js";
+import { executeApiRequest, testApiEntry } from "./gateway.js";
+import { requireApiHubAdmin, verifyFirebaseIdToken, isRequestAdminEmail } from "./security.js";
 
 function isValidApiId(id: string): boolean {
   return typeof id === "string" && id.length > 0 && id.length <= 128 && /^[a-zA-Z0-9_-]+$/.test(id);

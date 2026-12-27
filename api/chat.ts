@@ -1,188 +1,46 @@
-import { GoogleGenAI } from "@google/genai";
 import {
   buildDateTimeSystemBlock,
   getLiveDateSnapshot,
   tryAnswerDirectDateTimeQuery,
-} from "../server/dateTimeContext";
+} from "../server/dateTimeContext.js";
 import {
   AETRIX_META_END,
   AETRIX_META_START,
   buildAetrixSystemInstruction,
   runConversationalGemini,
-} from "../server/assistantBrain";
-
-let cachedGenAI: any = null;
-function getGenAI() {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey || apiKey === "invalid_key" || apiKey === "placeholder") {
-    return null;
-  }
-
-  if (!cachedGenAI) {
-    delete process.env.GOOGLE_APPLICATION_CREDENTIALS;
-    delete process.env.GOOGLE_GHA_CREDS_PATH;
-    delete process.env.GCP_PROJECT;
-    delete process.env.GOOGLE_CLOUD_PROJECT;
-    delete process.env.GCLOUD_PROJECT;
-    delete process.env.GOOGLE_GENAI_USE_VERTEXAI;
-
-    cachedGenAI = new GoogleGenAI({
-      apiKey,
-      vertexai: false,
-      enterprise: false,
-      httpOptions: {
-        headers: {
-          "User-Agent": "aistudio-build",
-        },
-      },
-    });
-  }
-  return cachedGenAI;
-}
-
-function buildInteractionInput(messages: any[]) {
-  const cleaned = messages.filter((m: any) => {
-    if (!m || m.isError) return false;
-    const hasText = typeof m.content === "string" && m.content.trim().length > 0;
-    const hasMedia =
-      Boolean(m.image) ||
-      (Array.isArray(m.images) && m.images.length > 0) ||
-      (Array.isArray(m.attachments) && m.attachments.length > 0) ||
-      Boolean(m.voiceNoteUrl);
-    if (!hasText && !hasMedia) return false;
-    if (
-      m.role === "assistant" &&
-      typeof m.content === "string" &&
-      (m.content.startsWith("Could not reach Aetrix AI:") ||
-        m.content.startsWith("I couldn't complete that right now."))
-    ) {
-      return false;
-    }
-    return true;
-  });
-
-  const recent = cleaned.slice(-10);
-  const mediaCutoff = Math.max(0, recent.length - 2);
-
-  return recent.map((m: any, idx: number) => {
-    const isUser = m.role === "user";
-    const includeBinaryMedia = isUser && idx >= mediaCutoff;
-    const contentBlocks: any[] = [];
-
-    if (typeof m.content === "string" && m.content.trim()) {
-      contentBlocks.push({ type: "text", text: m.content });
-    } else if (includeBinaryMedia && (m.image || (m.images && m.images.length > 0))) {
-      contentBlocks.push({ type: "text", text: "Please describe or analyze the provided image." });
-    }
-
-    if (includeBinaryMedia) {
-      const imageList: string[] = [];
-      if (typeof m.image === "string") imageList.push(m.image);
-      if (Array.isArray(m.images)) {
-        for (const img of m.images) {
-          if (typeof img === "string" && !imageList.includes(img)) imageList.push(img);
-        }
-      }
-      for (const img of imageList) {
-        const match = img.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
-        if (match && match[1] && match[2]) {
-          contentBlocks.push({
-            type: "image",
-            mime_type: match[1],
-            data: match[2],
-          });
-        }
-      }
-
-      if (typeof m.voiceNoteUrl === "string") {
-        const match = m.voiceNoteUrl.match(/^data:(audio\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
-        if (match && match[1] && match[2]) {
-          contentBlocks.push({
-            type: "audio",
-            mime_type: match[1],
-            data: match[2],
-          });
-        }
-      }
-    }
-
-    if (Array.isArray(m.attachments)) {
-      for (const att of m.attachments) {
-        const attType = String(att?.type || "");
-        const attName = String(att?.name || "file");
-        if (attType.startsWith("text/") || /\.(txt|csv|json|xml|md)$/i.test(attName)) {
-          try {
-            const match = String(att?.dataUrl || "").match(/^data:.*?;base64,(.+)$/);
-            if (match && match[1]) {
-              const textContent = Buffer.from(match[1], "base64")
-                .toString("utf-8")
-                .slice(0, 12000);
-              contentBlocks.push({
-                type: "text",
-                text: `\n[Attached File: "${attName}"]\n${textContent}\n`,
-              });
-            }
-          } catch {
-            // ignore decode errors
-          }
-        } else {
-          contentBlocks.push({
-            type: "text",
-            text: `\n[Attached File: "${attName}" (${attType}, ${att?.size || "unknown"})]\n`,
-          });
-        }
-      }
-    }
-
-    if (contentBlocks.length === 0) {
-      contentBlocks.push({ type: "text", text: "" });
-    }
-
-    return {
-      type: isUser ? "user_input" : "model_output",
-      content: contentBlocks,
-    };
-  });
-}
-
-function isRetryableAIError(err: any): boolean {
-  const errMsg = String(err?.message || "");
-  return (
-    errMsg.includes("503") ||
-    errMsg.includes("500") ||
-    errMsg.includes("UNAVAILABLE") ||
-    errMsg.includes("RESOURCE_EXHAUSTED") ||
-    errMsg.includes("NOT_FOUND") ||
-    errMsg.includes("Incomplete JSON") ||
-    errMsg.includes("fetch failed") ||
-    errMsg.includes("ECONNRESET") ||
-    errMsg.includes("ETIMEDOUT") ||
-    err?.status === 503 ||
-    err?.status === 500 ||
-    err?.status === 429 ||
-    err?.status === 404
-  );
-}
+} from "../server/assistantBrain.js";
+import {
+  buildInteractionInput,
+  classifyGeminiError,
+  getGeminiClient,
+  parseJsonBody,
+  setCorsHeaders,
+} from "../server/geminiClient.js";
 
 export default async function handler(req: any, res: any) {
-  res.setHeader("Content-Type", "application/json");
-  res.setHeader("Access-Control-Allow-Origin", "*");
-  res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  setCorsHeaders(res, "POST, OPTIONS");
 
   if (req.method === "OPTIONS") {
+    res.setHeader("Content-Type", "application/json");
     return res.status(200).json({ ok: true });
   }
 
   if (req.method !== "POST") {
+    res.setHeader("Content-Type", "application/json");
     return res.status(405).json({ error: "Method not allowed. Use POST." });
   }
 
   try {
-    const body = typeof req.body === "string" ? JSON.parse(req.body) : req.body || {};
-    const { messages, model, customSystemInstruction, stream, timezone } = body;
+    const parsed = parseJsonBody(req);
+    if (!parsed.ok) {
+      res.setHeader("Content-Type", "application/json");
+      return res.status(400).json({ error: "Invalid request payload." });
+    }
+
+    const { messages, model, customSystemInstruction, stream, timezone } = parsed.body;
 
     if (!messages || !Array.isArray(messages)) {
+      res.setHeader("Content-Type", "application/json");
       return res.status(400).json({ error: "Messages array is required." });
     }
 
@@ -198,18 +56,22 @@ export default async function handler(req: any, res: any) {
           res.setHeader("Content-Type", "text/plain; charset=utf-8");
           res.setHeader("Cache-Control", "no-cache, no-transform");
           res.setHeader("X-Accel-Buffering", "no");
+          res.flushHeaders?.();
           res.write(directAnswer);
           return res.end();
         }
+        res.setHeader("Content-Type", "application/json");
         return res.status(200).json({ text: directAnswer });
       }
     }
 
-    const ai = getGenAI();
+    const ai = getGeminiClient();
     if (!ai) {
-      console.error("[/api/chat] GEMINI_API_KEY is missing or invalid.");
+      console.error("[/api/chat] GEMINI_API_KEY is missing or invalid in environment.");
+      res.setHeader("Content-Type", "application/json");
       return res.status(503).json({
-        error: "This service is temporarily unavailable. Please try again shortly.",
+        code: "MISSING_API_KEY",
+        error: "AI service is not configured yet. Please contact the administrator.",
       });
     }
 
@@ -220,6 +82,7 @@ export default async function handler(req: any, res: any) {
 
     const inputSteps = buildInteractionInput(messages);
     if (inputSteps.length === 0) {
+      res.setHeader("Content-Type", "application/json");
       return res.status(400).json({ error: "Please enter a message." });
     }
 
@@ -247,6 +110,7 @@ export default async function handler(req: any, res: any) {
           res.setHeader("Content-Type", "text/plain; charset=utf-8");
           res.setHeader("Cache-Control", "no-cache, no-transform");
           res.setHeader("X-Accel-Buffering", "no");
+          res.flushHeaders?.();
         }
       },
       onTextChunk: (chunk) => {
@@ -261,17 +125,21 @@ export default async function handler(req: any, res: any) {
       return res.end();
     }
 
+    res.setHeader("Content-Type", "application/json");
     return res.status(200).json({
       text: result.text,
       richContent: result.richContent,
     });
   } catch (err: any) {
-    console.error("API error in /api/chat:", err);
+    console.error("[/api/chat] Error:", err?.status || "", err?.message || err);
     if (res.headersSent) {
       return res.end();
     }
-    return res.status(500).json({
-      error: "Unable to get a response right now. Please try again in a moment.",
+    const classified = classifyGeminiError(err);
+    res.setHeader("Content-Type", "application/json");
+    return res.status(classified.status).json({
+      code: classified.code,
+      error: classified.message,
     });
   }
 }

@@ -1,5 +1,5 @@
-import { executeApiRequest } from "./apiHub/gateway";
-import { loadApis } from "./apiHub/registryStore";
+import { executeApiRequest } from "./apiHub/gateway.js";
+import { loadApis } from "./apiHub/registryStore.js";
 
 export interface RichImageItem {
   url: string;

@@ -1,12 +1,12 @@
-import type { ApiEntry, ApiIntegrationStatus } from "./types";
+import type { ApiEntry, ApiIntegrationStatus } from "./types.js";
 import {
   appendUsageLog,
   getApiById,
   getConfig,
   getDecryptedCredentials,
   updateApi,
-} from "./registryStore";
-import { checkRateLimit, validateOutboundUrl } from "./security";
+} from "./registryStore.js";
+import { checkRateLimit, validateOutboundUrl } from "./security.js";
 
 const MAX_RESPONSE_BYTES = 256 * 1024; // 256 KB safety cap
 const MAX_CACHE_ENTRIES = 250;

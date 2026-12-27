@@ -391,7 +391,8 @@ export function ChatStoreProvider({
               !m.isError &&
               !(
                 m.role === "assistant" &&
-                m.content.startsWith("Could not reach Aetrix AI:")
+                (m.content.startsWith("Could not reach Aetrix AI:") ||
+                  m.content.startsWith("I couldn't complete that right now."))
               )
           );
 
@@ -515,12 +516,12 @@ export function ChatStoreProvider({
           console.error("[Aetrix Chat] Request failed:", err);
           const safeErrorText = sanitizeUserError(
             err?.message,
-            "Please try again in a moment."
+            "Unable to generate a response right now. Please try again."
           );
           const errorMsg: ChatMessage = {
             id: `ai-err-${Date.now()}`,
             role: "assistant",
-            content: `I couldn't complete that right now. ${safeErrorText}`,
+            content: safeErrorText,
             timestamp: new Date().toLocaleTimeString([], {
               hour: "2-digit",
               minute: "2-digit",

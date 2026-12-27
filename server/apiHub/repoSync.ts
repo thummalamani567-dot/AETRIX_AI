@@ -5,7 +5,7 @@ import {
   type ApiCorsSupport,
   type ApiEntry,
   type ApiPricingStatus,
-} from "./types";
+} from "./types.js";
 import {
   buildApiId,
   getConfig,
@@ -13,7 +13,7 @@ import {
   slugifyCategory,
   updateConfig,
   upsertApisFromSync,
-} from "./registryStore";
+} from "./registryStore.js";
 
 interface CuratedTemplate {
   nameMatch: RegExp;

@@ -1,21 +1,26 @@
 import express from "express";
 import path from "path";
 import { fileURLToPath } from "url";
-import { GoogleGenAI } from "@google/genai";
 import dotenv from "dotenv";
-import { createApiHubRouter } from "./server/apiHub/router";
-import { initApiHub } from "./server/apiHub/repoSync";
+import { createApiHubRouter } from "./server/apiHub/router.js";
+import { initApiHub } from "./server/apiHub/repoSync.js";
 import {
   buildDateTimeSystemBlock,
   getLiveDateSnapshot,
   tryAnswerDirectDateTimeQuery,
-} from "./server/dateTimeContext";
+} from "./server/dateTimeContext.js";
 import {
   AETRIX_META_END,
   AETRIX_META_START,
   buildAetrixSystemInstruction,
   runConversationalGemini,
-} from "./server/assistantBrain";
+} from "./server/assistantBrain.js";
+import {
+  buildInteractionInput,
+  classifyGeminiError,
+  getGeminiClient,
+  hasGeminiApiKey,
+} from "./server/geminiClient.js";
 
 dotenv.config();
 
@@ -30,7 +35,7 @@ app.use(express.json({ limit: "20mb" }));
 
 // Health check endpoint for container and platform probes
 app.get("/api/health", (req, res) => {
-  res.json({ status: "ok" });
+  res.json({ status: "ok", aiConfigured: hasGeminiApiKey() });
 });
 
 // Live server date & time endpoint (defaults to Asia/Kolkata)
@@ -41,40 +46,6 @@ app.get("/api/time", (req, res) => {
 
 // Universal Public API Hub & Gateway routes
 app.use("/api/hub", createApiHubRouter());
-
-// Lazy initializer for Google GenAI client
-let genAIClient: any = null;
-function getGenAI() {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey || apiKey === "invalid_key" || apiKey === "placeholder") {
-    return null;
-  }
-  
-  if (!genAIClient) {
-    // Explicitly delete standard Google Cloud Platform environment variables to prevent 
-    // @google/genai SDK from detecting GCP environment credentials / Application Default Credentials (ADC)
-    // and using Vertex AI or attempting to generate an OAuth Bearer token, which results in
-    // ACCESS_TOKEN_TYPE_UNSUPPORTED/401 unauthenticated errors.
-    delete process.env.GOOGLE_APPLICATION_CREDENTIALS;
-    delete process.env.GOOGLE_GHA_CREDS_PATH;
-    delete process.env.GCP_PROJECT;
-    delete process.env.GOOGLE_CLOUD_PROJECT;
-    delete process.env.GCLOUD_PROJECT;
-    delete process.env.GOOGLE_GENAI_USE_VERTEXAI;
-
-    genAIClient = new GoogleGenAI({
-      apiKey: apiKey,
-      vertexai: false,
-      enterprise: false,
-      httpOptions: {
-        headers: {
-          "User-Agent": "aistudio-build",
-        },
-      },
-    });
-  }
-  return genAIClient;
-}
 
 // ----------------------------------------------------
 // API ENDPOINTS & HELPER FUNCTIONS
@@ -127,135 +98,6 @@ async function generateContentWithRetry(
   }
 }
 
-function buildInteractionInput(messages: any[]) {
-  // Filter out empty assistant stubs or prior error messages so context stays clean and fast
-  const cleaned = messages.filter((m: any) => {
-    if (!m) return false;
-    if (m.isError) return false;
-    const hasText = typeof m.content === "string" && m.content.trim().length > 0;
-    const hasMedia =
-      Boolean(m.image) ||
-      (Array.isArray(m.images) && m.images.length > 0) ||
-      (Array.isArray(m.attachments) && m.attachments.length > 0) ||
-      Boolean(m.voiceNoteUrl);
-    if (!hasText && !hasMedia) return false;
-    if (
-      m.role === "assistant" &&
-      typeof m.content === "string" &&
-      (m.content.startsWith("Could not reach Aetrix AI:") ||
-        m.content.startsWith("I couldn't complete that right now."))
-    ) {
-      return false;
-    }
-    return true;
-  });
-
-  const recent = cleaned.slice(-10);
-  const mediaCutoff = Math.max(0, recent.length - 2);
-
-  return recent.map((m: any, idx: number) => {
-    const isUser = m.role === "user";
-    const includeBinaryMedia = isUser && idx >= mediaCutoff;
-    const contentBlocks: any[] = [];
-
-    if (typeof m.content === "string" && m.content.trim()) {
-      contentBlocks.push({ type: "text", text: m.content });
-    } else if (includeBinaryMedia && (m.image || (m.images && m.images.length > 0))) {
-      contentBlocks.push({ type: "text", text: "Please describe or analyze the provided image." });
-    }
-
-    if (includeBinaryMedia) {
-      const imageList: string[] = [];
-      if (typeof m.image === "string") imageList.push(m.image);
-      if (Array.isArray(m.images)) {
-        for (const img of m.images) {
-          if (typeof img === "string" && !imageList.includes(img)) imageList.push(img);
-        }
-      }
-      for (const img of imageList) {
-        const match = img.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
-        if (match && match[1] && match[2]) {
-          contentBlocks.push({
-            type: "image",
-            mime_type: match[1],
-            data: match[2],
-          });
-        }
-      }
-
-      if (typeof m.voiceNoteUrl === "string") {
-        const match = m.voiceNoteUrl.match(/^data:(audio\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
-        if (match && match[1] && match[2]) {
-          contentBlocks.push({
-            type: "audio",
-            mime_type: match[1],
-            data: match[2],
-          });
-        }
-      }
-    }
-
-    if (Array.isArray(m.attachments)) {
-      for (const att of m.attachments) {
-        const attType = String(att?.type || "");
-        const attName = String(att?.name || "file");
-        if (
-          attType.startsWith("text/") ||
-          /\.(txt|csv|json|xml|md)$/i.test(attName)
-        ) {
-          try {
-            const match = String(att?.dataUrl || "").match(/^data:.*?;base64,(.+)$/);
-            if (match && match[1]) {
-              const textContent = Buffer.from(match[1], "base64")
-                .toString("utf-8")
-                .slice(0, 12000);
-              contentBlocks.push({
-                type: "text",
-                text: `\n[Attached File: "${attName}"]\n${textContent}\n`,
-              });
-            }
-          } catch {
-            // ignore attachment decode errors
-          }
-        } else {
-          contentBlocks.push({
-            type: "text",
-            text: `\n[Attached File: "${attName}" (${attType}, ${att?.size || "unknown"})]\n`,
-          });
-        }
-      }
-    }
-
-    if (contentBlocks.length === 0) {
-      contentBlocks.push({ type: "text", text: "" });
-    }
-
-    return {
-      type: isUser ? "user_input" : "model_output",
-      content: contentBlocks,
-    };
-  });
-}
-
-function isRetryableAIError(err: any): boolean {
-  const errMsg = String(err?.message || "");
-  return (
-    errMsg.includes("503") ||
-    errMsg.includes("500") ||
-    errMsg.includes("UNAVAILABLE") ||
-    errMsg.includes("RESOURCE_EXHAUSTED") ||
-    errMsg.includes("NOT_FOUND") ||
-    errMsg.includes("Incomplete JSON") ||
-    errMsg.includes("fetch failed") ||
-    errMsg.includes("ECONNRESET") ||
-    errMsg.includes("ETIMEDOUT") ||
-    err?.status === 503 ||
-    err?.status === 500 ||
-    err?.status === 429 ||
-    err?.status === 404
-  );
-}
-
 // 1. CHAT ENDPOINT (Interactions API + low-latency streaming + reliable fallbacks)
 app.post("/api/chat", async (req, res) => {
   try {
@@ -286,10 +128,12 @@ app.post("/api/chat", async (req, res) => {
       }
     }
 
-    const ai = getGenAI();
+    const ai = getGeminiClient();
     if (!ai) {
-      return res.status(500).json({
-        error: "GEMINI_API_KEY is not defined. Please check your environment variables.",
+      console.error("[/api/chat] GEMINI_API_KEY is missing or invalid in environment.");
+      return res.status(503).json({
+        code: "MISSING_API_KEY",
+        error: "AI service is not configured yet. Please contact the administrator.",
       });
     }
 
@@ -347,12 +191,14 @@ app.post("/api/chat", async (req, res) => {
       richContent: result.richContent,
     });
   } catch (err: any) {
-    console.error("Gemini API Error in /api/chat:", err);
+    console.error("[/api/chat] Error:", err?.status || "", err?.message || err);
     if (res.headersSent) {
       return res.end();
     }
-    return res.status(500).json({
-      error: "Unable to get a response right now. Please try again in a moment.",
+    const classified = classifyGeminiError(err);
+    return res.status(classified.status).json({
+      code: classified.code,
+      error: classified.message,
     });
   }
 });
@@ -365,10 +211,13 @@ app.post("/api/generate-image", async (req, res) => {
       return res.status(400).json({ error: "Prompt is required." });
     }
 
-    const ai = getGenAI();
+    const ai = getGeminiClient();
     if (!ai) {
       console.error("[/api/generate-image] GEMINI_API_KEY is missing or invalid.");
-      return res.status(503).json({ error: "Image generation is temporarily unavailable. Please try again shortly." });
+      return res.status(503).json({
+        code: "MISSING_API_KEY",
+        error: "Image generation is not configured yet. Please contact the administrator.",
+      });
     }
 
     // Call real image generation model using gemini-3.1-flash-lite-image by default, wrapped in retry/fallback helper
@@ -399,8 +248,12 @@ app.post("/api/generate-image", async (req, res) => {
 
     return res.json({ imageUrl });
   } catch (err: any) {
-    console.error("Gemini API Error in /api/generate-image:", err);
-    return res.status(500).json({ error: "Unable to generate the image right now. Please try again shortly." });
+    console.error("[/api/generate-image] Error:", err?.status || "", err?.message || err);
+    const classified = classifyGeminiError(err);
+    return res.status(classified.status).json({
+      code: classified.code,
+      error: classified.message,
+    });
   }
 });
 
@@ -411,10 +264,13 @@ app.post("/api/summarize-pdf", async (req, res) => {
 
     const summaryPrompt = `Please summarize this document: "${pdfName}" (Size: ${pdfSize}). Key extractable content or description: ${mockText || "Document overview requested."}`;
 
-    const ai = getGenAI();
+    const ai = getGeminiClient();
     if (!ai) {
       console.error("[/api/summarize-pdf] GEMINI_API_KEY is missing or invalid.");
-      return res.status(503).json({ error: "Document analysis is temporarily unavailable. Please try again shortly." });
+      return res.status(503).json({
+        code: "MISSING_API_KEY",
+        error: "Document analysis is not configured yet. Please contact the administrator.",
+      });
     }
 
     const interaction = await ai.interactions.create({
@@ -428,8 +284,12 @@ app.post("/api/summarize-pdf", async (req, res) => {
 
     return res.json({ summary: interaction?.output_text || "" });
   } catch (err: any) {
-    console.error("Gemini API Error in /api/summarize-pdf:", err);
-    return res.status(500).json({ error: "Unable to summarize this document right now. Please try again shortly." });
+    console.error("[/api/summarize-pdf] Error:", err?.status || "", err?.message || err);
+    const classified = classifyGeminiError(err);
+    return res.status(classified.status).json({
+      code: classified.code,
+      error: classified.message,
+    });
   }
 });
 

@@ -1,6 +1,6 @@
-import { getConfig, loadApis } from "./registryStore";
-import { executeApiRequest } from "./gateway";
-import type { ApiEntry } from "./types";
+import { getConfig, loadApis } from "./registryStore.js";
+import { executeApiRequest } from "./gateway.js";
+import type { ApiEntry } from "./types.js";
 
 export interface ChatToolResolution {
   usedApi?: {

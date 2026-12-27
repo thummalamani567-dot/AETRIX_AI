@@ -8,9 +8,9 @@ import type {
   ApiHubConfig,
   ApiUsageLog,
   StoredCredentialRecord,
-} from "./types";
-import { PUBLIC_APIS_REPO_URL } from "./types";
-import { decryptSecret, encryptSecret, maskSecretHint } from "./security";
+} from "./types.js";
+import { PUBLIC_APIS_REPO_URL } from "./types.js";
+import { decryptSecret, encryptSecret, maskSecretHint } from "./security.js";
 
 const SEED_DATA_DIR = path.resolve(process.cwd(), "data", "api-hub");
 const TMP_DATA_DIR = path.join("/tmp", "aetrix-api-hub");

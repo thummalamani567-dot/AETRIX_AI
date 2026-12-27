@@ -1,5 +1,5 @@
 import express from "express";
-import { createApiHubRouter } from "../server/apiHub/router";
+import { createApiHubRouter } from "../server/apiHub/router.js";
 
 const hubApp = express();
 hubApp.use(express.json({ limit: "2mb" }));

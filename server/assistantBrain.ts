@@ -10,7 +10,7 @@ import {
   searchWebSources,
   type RichContentPayload,
   type RichSourceItem,
-} from "./externalTools";
+} from "./externalTools.js";
 
 export const AETRIX_META_START = "<<<AETRIX_META>>>";
 export const AETRIX_META_END = "<<<END_AETRIX_META>>>";
