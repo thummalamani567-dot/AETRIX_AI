@@ -12,7 +12,6 @@ import AetrixCloudPage from "./components/AetrixCloudPage";
 import AetrixFeaturesPage from "./components/AetrixFeaturesPage";
 import AetrixToolPages from "./components/AetrixToolPages";
 import AetrixLogin from "./components/AetrixLogin";
-import AetrixSignUp from "./components/AetrixSignUp";
 import AetrixProfile from "./components/AetrixProfile";
 import AetrixSettings from "./components/AetrixSettings";
 import AetrixProjects from "./components/AetrixProjects";
@@ -289,9 +288,18 @@ function AppShell() {
     });
   }, []);
 
-  // Securely restore the logged-in session from Firebase (including redirect flow) or Supabase
+  // Securely restore the logged-in session from Firebase (including redirect flow) or Guest mode
   useEffect(() => {
-    resolveGoogleRedirectResult().then((result) => {
+    resolveGoogleRedirectResult().then(({ result, error }) => {
+      if (error) {
+        const code = error?.code || "";
+        if (code === "auth/unauthorized-domain") {
+          addToast("This domain isn't authorized for Google sign-in yet. You can continue as Guest.", "error");
+        } else if (code !== "auth/popup-closed-by-user" && code !== "auth/cancelled-popup-request") {
+          addToast("Google sign-in could not be completed. Please try again.", "error");
+        }
+        return;
+      }
       if (!result?.user) return;
       const user = result.user;
       const email = user.email || "";
@@ -349,6 +357,17 @@ function AppShell() {
       setIsAdmin(false);
 
       const authProvider = localStorage.getItem("aetrix_auth_provider");
+      if (
+        authProvider === "guest" &&
+        localStorage.getItem("aetrix_is_logged_in") === "true"
+      ) {
+        setIsLoggedIn(true);
+        setUserEmail("guest@aetrix.ai");
+        setUserName("Guest User");
+        setUserAvatar("");
+        return;
+      }
+
       if (authProvider === "supabase" && isSupabaseConfigured()) {
         try {
           const supabase = getSupabase();
@@ -427,48 +446,32 @@ function AppShell() {
   const isPrimaryTabRoute = isHomeRoute || isCloudRoute || isLibraryRoute;
 
   const renderOverlayRoute = () => {
-    if (currentPath === "/login") {
+    if (currentPath === "/login" || currentPath === "/signup") {
       return (
         <AetrixLogin
           onBack={() => navigate("/chat")}
-          onLoginSuccess={(email, token, name, _phone, avatar) => {
+          onLoginSuccess={(email, token, name, _phone, avatar, provider) => {
+            const effectiveProvider =
+              provider || (email === "guest@aetrix.ai" ? "guest" : "firebase");
             setIsLoggedIn(true);
-            setIsAdmin(isVerifiedAdminUser(fbAuth.currentUser));
+            setIsAdmin(effectiveProvider === "firebase" && isVerifiedAdminUser(fbAuth.currentUser));
             setUserEmail(email);
             setUserName(name);
             setUserAvatar(avatar || "");
             localStorage.setItem("aetrix_is_logged_in", "true");
+            localStorage.setItem("aetrix_auth_provider", effectiveProvider);
             localStorage.setItem("aetrix_user_email", email);
             localStorage.setItem("aetrix_user_name", name);
             localStorage.setItem("aetrix_user_avatar", avatar || "");
             localStorage.setItem("aetrix_session_token", token);
-            addToast("Successfully signed in. Welcome to Aetrix AI!", "success");
+            addToast(
+              effectiveProvider === "guest"
+                ? "Continuing as Guest."
+                : "Successfully signed in. Welcome to Aetrix AI!",
+              "success"
+            );
             navigate("/chat");
           }}
-          onNavigateToSignUp={() => navigate("/signup")}
-        />
-      );
-    }
-
-    if (currentPath === "/signup") {
-      return (
-        <AetrixSignUp
-          onBack={() => navigate("/chat")}
-          onSignUpSuccess={(email, token, name, _phone, avatar) => {
-            setIsLoggedIn(true);
-            setIsAdmin(isVerifiedAdminUser(fbAuth.currentUser));
-            setUserEmail(email);
-            setUserName(name);
-            setUserAvatar(avatar || "");
-            localStorage.setItem("aetrix_is_logged_in", "true");
-            localStorage.setItem("aetrix_user_email", email);
-            localStorage.setItem("aetrix_user_name", name);
-            localStorage.setItem("aetrix_user_avatar", avatar || "");
-            localStorage.setItem("aetrix_session_token", token);
-            addToast("Account created! Welcome to Aetrix AI.", "success");
-            navigate("/chat");
-          }}
-          onNavigateToLogin={() => navigate("/login")}
         />
       );
     }

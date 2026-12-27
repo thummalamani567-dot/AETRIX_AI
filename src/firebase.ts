@@ -50,7 +50,7 @@ function createFirestoreInstance(): Firestore {
 
 export const db = createFirestoreInstance();
 export const auth = getAuth(app);
-setPersistence(auth, browserLocalPersistence).catch((err) => {
+const persistenceReady = setPersistence(auth, browserLocalPersistence).catch((err) => {
   console.warn("Could not enforce local auth persistence:", err);
 });
 export const googleProvider = new GoogleAuthProvider();
@@ -179,6 +179,7 @@ export async function saveUserProfile(profile: FirebaseUserProfile): Promise<voi
 }
 
 export async function signInWithGoogle() {
+  await persistenceReady;
   try {
     return await signInWithPopup(auth, googleProvider);
   } catch (err: any) {
@@ -195,11 +196,12 @@ export async function signInWithGoogle() {
 }
 
 export async function resolveGoogleRedirectResult() {
+  await persistenceReady;
   try {
-    return await getRedirectResult(auth);
-  } catch (err) {
+    return { result: await getRedirectResult(auth), error: null as any };
+  } catch (err: any) {
     console.warn("Google redirect result error:", err);
-    return null;
+    return { result: null, error: err };
   }
 }
 
