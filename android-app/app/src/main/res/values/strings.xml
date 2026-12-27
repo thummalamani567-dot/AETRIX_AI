@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">Aetrix AI</string>
+    <string name="app_tagline">Your proactive AI assistant</string>
+    <string name="app_description">Aetrix AI — AI workspace led by CEO Thummala Mani. Published 9 Jun 2026.</string>
+    <string name="support_email">support@aetrix.ai</string>
+    <string name="app_version_display">v2.50.14</string>
+    <string name="app_ceo">Thummala Mani</string>
+    <string name="app_publish_date">9 Jun 2026</string>
+</resources>

@@ -1,0 +1,12 @@
+<resources>
+    <color name="aetrix_bg">#10131B</color>
+    <color name="aetrix_surface_low">#181C23</color>
+    <color name="aetrix_surface">#1C2027</color>
+    <color name="aetrix_surface_high">#262A32</color>
+    <color name="aetrix_border">#31353D</color>
+    <color name="aetrix_primary">#0A84FF</color>
+    <color name="aetrix_primary_soft">#3E90FF</color>
+    <color name="aetrix_text">#E0E2ED</color>
+    <color name="aetrix_text_muted">#C0C6D6</color>
+    <color name="ic_launcher_background">#10131B</color>
+</resources>

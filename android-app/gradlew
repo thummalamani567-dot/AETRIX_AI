@@ -1,0 +1,27 @@
+#!/bin/sh
+
+# Attempt to set up the Gradle Wrapper launcher for Aetrix AI (com.aetrix.ai).
+# Note: gradle/wrapper/gradle-wrapper.jar must be generated once using
+# `gradle wrapper --gradle-version 8.11.1` or by opening android-app in Android Studio.
+
+APP_HOME="$(cd "$(dirname "$0")" && pwd)"
+WRAPPER_JAR="$APP_HOME/gradle/wrapper/gradle-wrapper.jar"
+
+if [ ! -f "$WRAPPER_JAR" ]; then
+    echo "ERROR: $WRAPPER_JAR is missing."
+    echo "Open android-app in Android Studio or run 'gradle wrapper --gradle-version 8.11.1' once."
+    exit 1
+fi
+
+if [ -n "$JAVA_HOME" ]; then
+    JAVACMD="$JAVA_HOME/bin/java"
+else
+    JAVACMD="java"
+fi
+
+if ! command -v "$JAVACMD" >/dev/null 2>&1; then
+    echo "ERROR: JAVA_HOME is not set and no 'java' command could be found in your PATH."
+    exit 1
+fi
+
+exec "$JAVACMD" -classpath "$WRAPPER_JAR" org.gradle.wrapper.GradleWrapperMain "$@"
