@@ -1,5 +1,15 @@
 import { initializeApp, getApps, getApp } from "firebase/app";
-import { getAuth, GoogleAuthProvider, signInWithPopup, signOut } from "firebase/auth";
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
+  setPersistence,
+  browserLocalPersistence,
+  signOut,
+  type User,
+} from "firebase/auth";
 import {
   getFirestore,
   initializeFirestore,
@@ -40,8 +50,19 @@ function createFirestoreInstance(): Firestore {
 
 export const db = createFirestoreInstance();
 export const auth = getAuth(app);
+setPersistence(auth, browserLocalPersistence).catch((err) => {
+  console.warn("Could not enforce local auth persistence:", err);
+});
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: "select_account" });
+
+export const ADMIN_EMAIL = "manithummala567@gmail.com";
+
+export function isVerifiedAdminUser(user: User | null | undefined): boolean {
+  return Boolean(
+    user?.emailVerified && user?.email?.toLowerCase() === ADMIN_EMAIL
+  );
+}
 
 export enum OperationType {
   CREATE = "create",
@@ -158,7 +179,28 @@ export async function saveUserProfile(profile: FirebaseUserProfile): Promise<voi
 }
 
 export async function signInWithGoogle() {
-  return await signInWithPopup(auth, googleProvider);
+  try {
+    return await signInWithPopup(auth, googleProvider);
+  } catch (err: any) {
+    const code = err?.code || "";
+    if (
+      code === "auth/popup-blocked" ||
+      code === "auth/operation-not-supported-in-this-environment"
+    ) {
+      await signInWithRedirect(auth, googleProvider);
+      return null;
+    }
+    throw err;
+  }
+}
+
+export async function resolveGoogleRedirectResult() {
+  try {
+    return await getRedirectResult(auth);
+  } catch (err) {
+    console.warn("Google redirect result error:", err);
+    return null;
+  }
 }
 
 export async function logOutFirebase() {

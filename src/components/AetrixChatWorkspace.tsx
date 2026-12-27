@@ -91,6 +91,7 @@ export default function AetrixChatWorkspace({
   onSaveInputText,
   onOpenProjects,
   onOpenApiHub,
+  isAdmin = false,
   onOpenLibrary,
   onOpenCloud,
   onOpenProfile,
@@ -109,6 +110,7 @@ export default function AetrixChatWorkspace({
   onSaveInputText: (text: string) => void;
   onOpenProjects?: () => void;
   onOpenApiHub?: () => void;
+  isAdmin?: boolean;
   onOpenLibrary?: () => void;
   onOpenCloud?: () => void;
   onOpenProfile?: () => void;
@@ -1303,15 +1305,17 @@ export default function AetrixChatWorkspace({
                     <Folder className="w-4 h-4 text-[#0A84FF]" />
                     <span>Projects</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => { setIsSidebarOpen(false); onOpenApiHub?.(); }}
-                    className="flex items-center gap-3 px-3 h-10 rounded-xl text-xs font-medium text-[#E0E2ED] hover:bg-[#262A32] transition-colors cursor-pointer text-left"
-                    id="sidebar-api-hub-btn"
-                  >
-                    <Globe className="w-4 h-4 text-[#0A84FF]" />
-                    <span>API Hub</span>
-                  </button>
+                  {isAdmin && onOpenApiHub && (
+                    <button
+                      type="button"
+                      onClick={() => { setIsSidebarOpen(false); onOpenApiHub(); }}
+                      className="flex items-center gap-3 px-3 h-10 rounded-xl text-xs font-medium text-[#E0E2ED] hover:bg-[#262A32] transition-colors cursor-pointer text-left"
+                      id="sidebar-api-hub-btn"
+                    >
+                      <Globe className="w-4 h-4 text-[#0A84FF]" />
+                      <span>API Hub (Admin)</span>
+                    </button>
+                  )}
                 </div>
 
                 <div className="h-px bg-[#31353D]" />

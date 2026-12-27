@@ -93,7 +93,7 @@ function renderInline(text: string, keyPrefix = ""): React.ReactNode[] {
   });
 }
 
-export default function MarkdownRenderer({
+function MarkdownRenderer({
   content,
   onCopyCode,
 }: {
@@ -110,6 +110,7 @@ export default function MarkdownRenderer({
 
     // Fenced code blocks
     if (trimmed.startsWith("```")) {
+      const startIdx = i;
       const lang = trimmed.slice(3).trim();
       const codeLines: string[] = [];
       i++;
@@ -118,7 +119,7 @@ export default function MarkdownRenderer({
         i++;
       }
       elements.push(
-        <React.Fragment key={`code-${i}`}>
+        <React.Fragment key={`code-${startIdx}`}>
           <CodeBlock
             code={codeLines.join("\n")}
             language={lang || undefined}
@@ -137,6 +138,7 @@ export default function MarkdownRenderer({
       i + 1 < lines.length &&
       /^\|[\s:|-]+\|$/.test(lines[i + 1].trim())
     ) {
+      const startIdx = i;
       const headerCells = trimmed
         .slice(1, -1)
         .split("|")
@@ -159,7 +161,7 @@ export default function MarkdownRenderer({
       }
       elements.push(
         <div
-          key={`table-${i}`}
+          key={`table-${startIdx}`}
           className="-mx-4 sm:-mx-6 px-4 sm:px-6 my-3.5 overflow-x-auto border-y border-[#31353D]/45 bg-[#0D1119]/60"
         >
           <table className="w-full text-left text-[14px] sm:text-[14.5px] border-collapse">
@@ -167,7 +169,7 @@ export default function MarkdownRenderer({
               <tr>
                 {headerCells.map((cell, ci) => (
                   <th key={ci} className="pr-5 py-3 font-semibold whitespace-nowrap">
-                    {renderInline(cell, `th-${i}-${ci}`)}
+                    {renderInline(cell, `th-${startIdx}-${ci}`)}
                   </th>
                 ))}
               </tr>
@@ -180,7 +182,7 @@ export default function MarkdownRenderer({
                       key={ci}
                       className="pr-5 py-3 text-[#D2D6E2] align-top leading-relaxed"
                     >
-                      {renderInline(cell, `td-${i}-${ri}-${ci}`)}
+                      {renderInline(cell, `td-${startIdx}-${ri}-${ci}`)}
                     </td>
                   ))}
                 </tr>
@@ -288,3 +290,5 @@ export default function MarkdownRenderer({
 
   return <>{elements}</>;
 }
+
+export default React.memo(MarkdownRenderer);

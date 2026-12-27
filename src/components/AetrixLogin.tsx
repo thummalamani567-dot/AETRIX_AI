@@ -4,6 +4,7 @@ import { motion } from "motion/react";
 import AetrixLogo from "./AetrixLogo";
 import { getSupabase, isSupabaseConfigured, isSupabaseNetworkError } from "../supabase";
 import { signInWithGoogle, saveUserProfile } from "../firebase";
+import { sanitizeUserError } from "../utils/safeFetchJson";
 
 interface AetrixLoginProps {
   onBack: () => void;
@@ -27,10 +28,16 @@ export default function AetrixLogin({ onBack, onLoginSuccess, onNavigateToSignUp
     setIsLoading(true);
     try {
       const result = await signInWithGoogle();
+      if (!result) {
+        // Browser is navigating via redirect flow
+        return;
+      }
       const user = result.user;
       const name = user.displayName || user.email?.split("@")[0] || "AETRIX User";
       const avatar = user.photoURL || "";
       const token = await user.getIdToken();
+
+      localStorage.setItem("aetrix_auth_provider", "firebase");
 
       saveUserProfile({
         id: user.uid,
@@ -52,24 +59,19 @@ export default function AetrixLogin({ onBack, onLoginSuccess, onNavigateToSignUp
     } catch (err: any) {
       const code = err?.code || "";
       if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
-        // Expected user cancellation — do not treat or log as an application error
-        setError("Google sign-in was cancelled. Click again whenever you're ready, or continue as Guest.");
-        return;
-      }
-      if (code === "auth/popup-blocked") {
-        setError("Your browser blocked the sign-in popup. Please allow popups for this site and try again, or continue as Guest.");
+        setError("Google sign-in was cancelled. Tap again whenever you're ready, or continue as Guest.");
         return;
       }
       if (code === "auth/unauthorized-domain") {
-        setError("This domain is not authorized for Google sign-in. Please continue as Guest or open the app from an authorized URL.");
+        setError("This domain isn't enabled for Google sign-in yet. Please add it in your authentication settings or continue as Guest.");
         return;
       }
       if (code === "auth/network-request-failed") {
-        setError("Network issue while contacting Google sign-in. Please check your connection and try again.");
+        setError("Unable to reach Google sign-in right now. Please check your connection and try again.");
         return;
       }
       console.error("Google sign-in error:", err);
-      setError(err?.message || "Google sign-in failed. Please try again.");
+      setError(sanitizeUserError(err?.message, "Google sign-in failed. Please try again."));
     } finally {
       setIsLoading(false);
     }
@@ -131,6 +133,7 @@ export default function AetrixLogin({ onBack, onLoginSuccess, onNavigateToSignUp
 
       if (session && user) {
         const name = user.user_metadata?.full_name || user.email?.split("@")[0] || "AETRIX User";
+        localStorage.setItem("aetrix_auth_provider", "supabase");
 
         onLoginSuccess(
           user.email || "",

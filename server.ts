@@ -139,13 +139,18 @@ function buildInteractionInput(messages: any[]) {
       (Array.isArray(m.attachments) && m.attachments.length > 0) ||
       Boolean(m.voiceNoteUrl);
     if (!hasText && !hasMedia) return false;
-    if (m.role === "assistant" && typeof m.content === "string" && m.content.startsWith("Could not reach Aetrix AI:")) {
+    if (
+      m.role === "assistant" &&
+      typeof m.content === "string" &&
+      (m.content.startsWith("Could not reach Aetrix AI:") ||
+        m.content.startsWith("I couldn't complete that right now."))
+    ) {
       return false;
     }
     return true;
   });
 
-  const recent = cleaned.slice(-14);
+  const recent = cleaned.slice(-10);
   const mediaCutoff = Math.max(0, recent.length - 2);
 
   return recent.map((m: any, idx: number) => {

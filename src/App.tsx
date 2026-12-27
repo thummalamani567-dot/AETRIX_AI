@@ -28,6 +28,8 @@ import {
   getUserProfile,
   saveUserProfile,
   logOutFirebase,
+  resolveGoogleRedirectResult,
+  isVerifiedAdminUser,
 } from "./firebase";
 import { onAuthStateChanged } from "firebase/auth";
 import { sanitizeUserError } from "./utils/safeFetchJson";
@@ -206,6 +208,7 @@ function AppShell() {
   });
 
   const [savedInputText, setSavedInputText] = useState("");
+  const [isAdmin, setIsAdmin] = useState(() => isVerifiedAdminUser(fbAuth.currentUser));
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [hasVisitedCloud, setHasVisitedCloud] = useState(
     () => window.location.pathname === "/cloud"
@@ -249,14 +252,22 @@ function AppShell() {
 
   const handleLogoutReset = () => {
     setIsLoggedIn(false);
+    setIsAdmin(false);
     setUserEmail("guest@aetrix.ai");
     setUserName("Guest");
     setUserAvatar("");
     localStorage.removeItem("aetrix_is_logged_in");
+    localStorage.removeItem("aetrix_auth_provider");
     localStorage.removeItem("aetrix_user_email");
     localStorage.removeItem("aetrix_user_name");
     localStorage.removeItem("aetrix_user_avatar");
     localStorage.removeItem("aetrix_session_token");
+    logOutFirebase().catch((err) => {
+      console.warn("Firebase sign-out warning:", err);
+    });
+    if (isSupabaseConfigured()) {
+      getSupabase().auth.signOut().catch(() => {});
+    }
     addToast("Signed out.", "success");
     navigate("/chat");
   };
@@ -278,11 +289,34 @@ function AppShell() {
     });
   }, []);
 
-  // Securely restore the logged-in session from Firebase or local state
+  // Securely restore the logged-in session from Firebase (including redirect flow) or Supabase
   useEffect(() => {
+    resolveGoogleRedirectResult().then((result) => {
+      if (!result?.user) return;
+      const user = result.user;
+      const email = user.email || "";
+      const name = user.displayName || email.split("@")[0] || "AETRIX User";
+      const avatar = user.photoURL || "";
+      localStorage.setItem("aetrix_auth_provider", "firebase");
+      saveUserProfile({
+        id: user.uid,
+        fullName: name,
+        email,
+        avatarUrl: avatar,
+        updatedAt: new Date().toISOString(),
+      }).catch((err) => {
+        console.warn("Could not sync profile after redirect:", err);
+      });
+      if (window.location.pathname === "/login" || window.location.pathname === "/signup") {
+        addToast("Successfully signed in. Welcome to Aetrix AI!", "success");
+        navigate("/chat");
+      }
+    });
+
     const unsubscribeFb = onAuthStateChanged(fbAuth, async (fbUser) => {
       if (fbUser) {
         setIsLoggedIn(true);
+        setIsAdmin(isVerifiedAdminUser(fbUser));
         const email = fbUser.email || "";
         setUserEmail(email);
         const name = fbUser.displayName || email.split("@")[0] || "AETRIX User";
@@ -291,6 +325,7 @@ function AppShell() {
         setUserName(name);
         setUserAvatar(avatar);
         localStorage.setItem("aetrix_is_logged_in", "true");
+        localStorage.setItem("aetrix_auth_provider", "firebase");
         localStorage.setItem("aetrix_user_email", email);
         localStorage.setItem("aetrix_user_name", name);
         localStorage.setItem("aetrix_user_avatar", avatar);
@@ -311,17 +346,10 @@ function AppShell() {
         return;
       }
 
-      const storedLoggedIn = localStorage.getItem("aetrix_is_logged_in") === "true";
-      const storedEmail = localStorage.getItem("aetrix_user_email");
-      if (storedLoggedIn && storedEmail) {
-        setIsLoggedIn(true);
-        setUserEmail(storedEmail);
-        setUserName(localStorage.getItem("aetrix_user_name") || "AETRIX User");
-        setUserAvatar(localStorage.getItem("aetrix_user_avatar") || "");
-        return;
-      }
+      setIsAdmin(false);
 
-      if (isSupabaseConfigured()) {
+      const authProvider = localStorage.getItem("aetrix_auth_provider");
+      if (authProvider === "supabase" && isSupabaseConfigured()) {
         try {
           const supabase = getSupabase();
           const { data, error } = await supabase.auth.getSession();
@@ -346,6 +374,10 @@ function AppShell() {
         }
       }
 
+      // Clear stale login flags when no active session exists
+      localStorage.removeItem("aetrix_is_logged_in");
+      localStorage.removeItem("aetrix_auth_provider");
+      localStorage.removeItem("aetrix_session_token");
       setIsLoggedIn(false);
       setUserEmail("guest@aetrix.ai");
       setUserName("Guest");
@@ -401,6 +433,7 @@ function AppShell() {
           onBack={() => navigate("/chat")}
           onLoginSuccess={(email, token, name, _phone, avatar) => {
             setIsLoggedIn(true);
+            setIsAdmin(isVerifiedAdminUser(fbAuth.currentUser));
             setUserEmail(email);
             setUserName(name);
             setUserAvatar(avatar || "");
@@ -423,6 +456,7 @@ function AppShell() {
           onBack={() => navigate("/chat")}
           onSignUpSuccess={(email, token, name, _phone, avatar) => {
             setIsLoggedIn(true);
+            setIsAdmin(isVerifiedAdminUser(fbAuth.currentUser));
             setUserEmail(email);
             setUserName(name);
             setUserAvatar(avatar || "");
@@ -560,6 +594,32 @@ function AppShell() {
     }
 
     if (currentPath === "/api-hub") {
+      if (!isAdmin) {
+        return (
+          <div className="fixed inset-0 z-40 bg-[#10131B] text-[#E0E2ED] flex flex-col items-center justify-center p-6 text-center">
+            <h1 className="text-lg font-semibold mb-2">Admin Access Required</h1>
+            <p className="text-sm text-[#8B91A0] max-w-sm mb-6">
+              The API Hub is only available to the verified administrator account.
+            </p>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => navigate("/chat")}
+                className="px-4 h-10 rounded-full bg-[#1C2027] hover:bg-[#262A32] border border-[#31353D] text-sm font-medium text-[#E0E2ED] cursor-pointer"
+              >
+                Back to Chat
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate("/login")}
+                className="px-4 h-10 rounded-full bg-[#0A84FF] hover:bg-[#0073E0] text-sm font-medium text-white cursor-pointer"
+              >
+                Sign In
+              </button>
+            </div>
+          </div>
+        );
+      }
       return (
         <AetrixApiHub
           onBack={() => navigate("/chat")}
@@ -620,7 +680,8 @@ function AppShell() {
           onOpenLibrary={() => navigate("/library")}
           onOpenFeatures={() => navigate("/features")}
           onOpenProjects={() => navigate("/projects")}
-          onOpenApiHub={() => navigate("/api-hub")}
+          isAdmin={isAdmin}
+          onOpenApiHub={isAdmin ? () => navigate("/api-hub") : undefined}
           onOpenProfile={() => navigate("/profile")}
           onOpenSettings={() => navigate("/settings")}
         />

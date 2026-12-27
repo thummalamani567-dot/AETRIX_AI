@@ -53,14 +53,15 @@ function buildInteractionInput(messages: any[]) {
     if (
       m.role === "assistant" &&
       typeof m.content === "string" &&
-      m.content.startsWith("Could not reach Aetrix AI:")
+      (m.content.startsWith("Could not reach Aetrix AI:") ||
+        m.content.startsWith("I couldn't complete that right now."))
     ) {
       return false;
     }
     return true;
   });
 
-  const recent = cleaned.slice(-14);
+  const recent = cleaned.slice(-10);
   const mediaCutoff = Math.max(0, recent.length - 2);
 
   return recent.map((m: any, idx: number) => {
@@ -167,7 +168,7 @@ export default async function handler(req: any, res: any) {
   res.setHeader("Content-Type", "application/json");
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
 
   if (req.method === "OPTIONS") {
     return res.status(200).json({ ok: true });
