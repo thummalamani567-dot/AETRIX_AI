@@ -206,8 +206,9 @@ export default async function handler(req: any, res: any) {
 
     const ai = getGenAI();
     if (!ai) {
-      return res.status(500).json({
-        error: "GEMINI_API_KEY is not configured in Vercel environment variables.",
+      console.error("[/api/chat] GEMINI_API_KEY is missing or invalid.");
+      return res.status(503).json({
+        error: "This service is temporarily unavailable. Please try again shortly.",
       });
     }
 
@@ -269,7 +270,7 @@ export default async function handler(req: any, res: any) {
       return res.end();
     }
     return res.status(500).json({
-      error: err?.message || "An error occurred while contacting the AI service.",
+      error: "Unable to get a response right now. Please try again in a moment.",
     });
   }
 }

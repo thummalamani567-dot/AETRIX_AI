@@ -263,9 +263,23 @@ export default function AetrixChatWorkspace({
   const scrollKey = activeConversationId || "new";
   const lastRestoredKeyRef = useRef<string | null>(null);
 
+  const recentToastRef = useRef<Map<string, number>>(new Map());
+
   const addToast = useCallback((message: string, type: "success" | "info" | "error" = "info") => {
-    const id = Date.now().toString() + "-" + Math.floor(Math.random() * 100000);
-    setToasts((prev) => [...prev, { id, type, message }]);
+    const clean = message.trim();
+    if (!clean) return;
+    const key = `${type}:${clean.toLowerCase()}`;
+    const now = Date.now();
+    const lastShown = recentToastRef.current.get(key) || 0;
+    if (now - lastShown < 4000) return;
+    recentToastRef.current.set(key, now);
+
+    const id = `${now}-${Math.floor(Math.random() * 100000)}`;
+    setToasts((prev) => {
+      if (prev.some((t) => t.type === type && t.message === clean)) return prev;
+      const next = [...prev, { id, type, message: clean }];
+      return next.length > 2 ? next.slice(next.length - 2) : next;
+    });
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 2800);

@@ -1,5 +1,6 @@
 import React, { useEffect } from "react";
 import { Info, CheckCircle, AlertTriangle, X } from "lucide-react";
+import { sanitizeUserError } from "../utils/safeFetchJson";
 
 export interface ToastMessage {
   id: string;
@@ -66,7 +67,7 @@ const ToastItem: React.FC<{
       <div className="flex items-center gap-2.5 min-w-0">
         {getIcon()}
         <p className="text-xs font-medium text-[#181C23] dark:text-[#E0E2ED] leading-snug">
-          {toast.message}
+          {toast.type === "error" ? sanitizeUserError(toast.message) : toast.message}
         </p>
       </div>
       <button

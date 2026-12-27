@@ -37,8 +37,9 @@ export default async function handler(req: any, res: any) {
 
     const ai = getGenAI();
     if (!ai) {
-      return res.status(500).json({
-        error: "GEMINI_API_KEY is not configured in Vercel environment variables.",
+      console.error("[/api/generate-image] GEMINI_API_KEY is missing or invalid.");
+      return res.status(503).json({
+        error: "Image generation is temporarily unavailable. Please try again shortly.",
       });
     }
 
@@ -81,7 +82,7 @@ export default async function handler(req: any, res: any) {
   } catch (err: any) {
     console.error("API error in /api/generate-image:", err);
     return res.status(500).json({
-      error: err?.message || "An error occurred during image generation.",
+      error: "Unable to generate the image right now. Please try again shortly.",
     });
   }
 }

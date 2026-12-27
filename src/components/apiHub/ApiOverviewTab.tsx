@@ -14,22 +14,45 @@ import type { ApiOverviewResponse } from "../../services/apiHubService";
 
 export default function ApiOverviewTab({
   overview,
+  unavailable,
   isSyncing,
   isAdmin,
+  onRetry,
   onSync,
   onOpenCatalog,
   onOpenCategory,
   onOpenAnalytics,
 }: {
   overview: ApiOverviewResponse | null;
+  unavailable?: boolean;
   isSyncing: boolean;
   isAdmin: boolean;
+  onRetry?: () => void;
   onSync: () => void;
   onOpenCatalog: (filter?: { enabled?: "all" | "true" | "false"; executableOnly?: boolean }) => void;
   onOpenCategory: (categoryId: string) => void;
   onOpenAnalytics: () => void;
 }) {
   if (!overview) {
+    if (unavailable) {
+      return (
+        <div className="py-12 flex flex-col items-center gap-3 text-center">
+          <p className="text-sm text-[#C0C6D6]">
+            The API registry is temporarily unavailable.
+          </p>
+          {onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="inline-flex items-center gap-1.5 px-4 h-9 rounded-xl bg-[#262A32] hover:bg-[#31353D] border border-[#31353D] text-xs font-medium text-[#E0E2ED] cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Try again
+            </button>
+          )}
+        </div>
+      );
+    }
     return (
       <div className="py-12 text-center text-sm text-[#8B91A0]">
         Loading API Hub registry...

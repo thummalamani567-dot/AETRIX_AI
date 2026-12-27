@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { AetrixCloudAvatar, AetrixCloudMark, CloudTint } from "./AetrixCloudAvatar";
 import BottomNav from "./BottomNav";
-import { readJsonResponse, extractApiError } from "../utils/safeFetchJson";
+import { readJsonResponse, extractApiError, sanitizeUserError } from "../utils/safeFetchJson";
 
 export interface CustomAssistant {
   id: string;
@@ -319,14 +319,17 @@ export default function AetrixCloudPage({
       };
       saveChatHistory(activeAssistant.id, [...nextHistory, assistantMsg]);
     } catch (err: any) {
+      console.error("[Aetrix Cloud] Assistant request failed:", err);
       const fallbackMsg: AssistantMessage = {
         id: `msg-e-${Date.now()}`,
         role: "assistant",
-        content: err?.message || "Something went wrong while replying. Please try again.",
+        content: sanitizeUserError(
+          err?.message,
+          "Something went wrong while replying. Please try again."
+        ),
         createdAt: Date.now(),
       };
       saveChatHistory(activeAssistant.id, [...nextHistory, fallbackMsg]);
-      addToast("Could not get a response from your assistant.", "error");
     } finally {
       setIsSending(false);
     }

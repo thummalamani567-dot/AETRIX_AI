@@ -89,10 +89,16 @@ export default function AetrixFeaturesPage({ onBack, onSelectTool, userName = "A
 
   const addToast = (message: string, type: "success" | "error" | "info" = "success") => {
     if (type !== "error") return;
-    const id = Date.now().toString();
-    setToasts(prev => [...prev, { id, message, type }]);
+    const clean = message.trim();
+    if (!clean) return;
+    const id = `${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+    setToasts((prev) => {
+      if (prev.some((t) => t.message === clean)) return prev;
+      const next = [...prev, { id, message: clean, type }];
+      return next.length > 2 ? next.slice(next.length - 2) : next;
+    });
     setTimeout(() => {
-      setToasts(prev => prev.filter(t => t.id !== id));
+      setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 3000);
   };
 

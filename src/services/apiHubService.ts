@@ -1,4 +1,5 @@
 import { auth as fbAuth } from "../firebase";
+import { extractApiError, sanitizeUserError } from "../utils/safeFetchJson";
 import type {
   ApiAnalyticsSummary,
   ApiCategory,
@@ -67,14 +68,33 @@ async function getAuthHeaders(includeJson = true): Promise<Record<string, string
 
 async function parseJsonOrThrow<T>(resp: Response): Promise<T> {
   const text = await resp.text();
-  let data: any = {};
+  let data: any = null;
   try {
-    data = text ? JSON.parse(text) : {};
+    data = text ? JSON.parse(text) : null;
   } catch {
-    data = { error: text || `Request failed (${resp.status})` };
+    data = null;
   }
   if (!resp.ok) {
-    throw new Error(data?.error || `Request failed with status ${resp.status}`);
+    const friendly = extractApiError(
+      resp,
+      data,
+      text,
+      "This service is temporarily unavailable."
+    );
+    console.warn("[API Hub] Request failed:", {
+      url: resp.url,
+      status: resp.status,
+      detail: text.slice(0, 300),
+    });
+    throw new Error(sanitizeUserError(friendly, "This service is temporarily unavailable."));
+  }
+  if (data === null) {
+    console.warn("[API Hub] Unexpected non-JSON response:", {
+      url: resp.url,
+      status: resp.status,
+      detail: text.slice(0, 200),
+    });
+    throw new Error("This service is temporarily unavailable.");
   }
   return data as T;
 }

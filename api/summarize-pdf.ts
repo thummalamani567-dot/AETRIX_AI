@@ -36,8 +36,9 @@ export default async function handler(req: any, res: any) {
 
     const ai = getGenAI();
     if (!ai) {
-      return res.status(500).json({
-        error: "GEMINI_API_KEY is not configured in Vercel environment variables.",
+      console.error("[/api/summarize-pdf] GEMINI_API_KEY is missing or invalid.");
+      return res.status(503).json({
+        error: "Document analysis is temporarily unavailable. Please try again shortly.",
       });
     }
 
@@ -58,7 +59,7 @@ export default async function handler(req: any, res: any) {
   } catch (err: any) {
     console.error("API error in /api/summarize-pdf:", err);
     return res.status(500).json({
-      error: err?.message || "An error occurred during PDF summarization.",
+      error: "Unable to summarize this document right now. Please try again shortly.",
     });
   }
 }

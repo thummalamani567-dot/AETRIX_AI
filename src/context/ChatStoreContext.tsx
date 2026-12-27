@@ -50,7 +50,7 @@ import {
   deleteChatSession,
   clearAllChatSessions,
 } from "../firebase";
-import { readJsonResponse, extractApiError } from "../utils/safeFetchJson";
+import { readJsonResponse, extractApiError, sanitizeUserError } from "../utils/safeFetchJson";
 
 interface SendMessagePayload {
   text: string;
@@ -512,10 +512,15 @@ export function ChatStoreProvider({
           finished = true;
           clearFlush();
 
+          console.error("[Aetrix Chat] Request failed:", err);
+          const safeErrorText = sanitizeUserError(
+            err?.message,
+            "Please try again in a moment."
+          );
           const errorMsg: ChatMessage = {
             id: `ai-err-${Date.now()}`,
             role: "assistant",
-            content: `Could not reach Aetrix AI: ${err?.message || "Please try again in a moment."}`,
+            content: `I couldn't complete that right now. ${safeErrorText}`,
             timestamp: new Date().toLocaleTimeString([], {
               hour: "2-digit",
               minute: "2-digit",

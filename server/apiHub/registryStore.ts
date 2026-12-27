@@ -12,11 +12,22 @@ import type {
 import { PUBLIC_APIS_REPO_URL } from "./types";
 import { decryptSecret, encryptSecret, maskSecretHint } from "./security";
 
-const DATA_DIR = path.resolve(process.cwd(), "data", "api-hub");
-const APIS_FILE = path.join(DATA_DIR, "apis.json");
-const CONFIG_FILE = path.join(DATA_DIR, "config.json");
-const LOGS_FILE = path.join(DATA_DIR, "logs.json");
-const CREDS_FILE = path.join(DATA_DIR, "credentials.enc.json");
+const SEED_DATA_DIR = path.resolve(process.cwd(), "data", "api-hub");
+const TMP_DATA_DIR = path.join("/tmp", "aetrix-api-hub");
+let activeDataDir = SEED_DATA_DIR;
+
+function getReadPath(filename: string): string {
+  const activePath = path.join(activeDataDir, filename);
+  if (fs.existsSync(activePath)) return activePath;
+  const seedPath = path.join(SEED_DATA_DIR, filename);
+  if (fs.existsSync(seedPath)) return seedPath;
+  return activePath;
+}
+
+const APIS_FILE = "apis.json";
+const CONFIG_FILE = "config.json";
+const LOGS_FILE = "logs.json";
+const CREDS_FILE = "credentials.enc.json";
 
 const MAX_LOGS = 1000;
 
@@ -37,26 +48,47 @@ let configCache: ApiHubConfig | null = null;
 let logsCache: ApiUsageLog[] | null = null;
 let credsCache: Record<string, StoredCredentialRecord> | null = null;
 
-function ensureDataDir(): void {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+function ensureDir(dir: string): void {
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
   }
 }
 
-function atomicWriteJson(filePath: string, data: unknown): void {
-  ensureDataDir();
-  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), "utf8");
-  fs.renameSync(tmpPath, filePath);
+function atomicWriteJson(filename: string, data: unknown): void {
+  const payload = JSON.stringify(data, null, 2);
+  try {
+    ensureDir(activeDataDir);
+    const targetPath = path.join(activeDataDir, filename);
+    const tmpPath = `${targetPath}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmpPath, payload, "utf8");
+    fs.renameSync(tmpPath, targetPath);
+  } catch (err: any) {
+    if (activeDataDir !== TMP_DATA_DIR) {
+      try {
+        activeDataDir = TMP_DATA_DIR;
+        ensureDir(activeDataDir);
+        const fallbackPath = path.join(activeDataDir, filename);
+        const tmpPath = `${fallbackPath}.${process.pid}.${Date.now()}.tmp`;
+        fs.writeFileSync(tmpPath, payload, "utf8");
+        fs.renameSync(tmpPath, fallbackPath);
+        return;
+      } catch (tmpErr) {
+        console.warn(`[API Hub] Persistence unavailable for ${filename}:`, tmpErr);
+        return;
+      }
+    }
+    console.warn(`[API Hub] Failed to persist ${filename}:`, err);
+  }
 }
 
-function readJsonSafe<T>(filePath: string, fallback: T): T {
+function readJsonSafe<T>(filename: string, fallback: T): T {
   try {
+    const filePath = getReadPath(filename);
     if (!fs.existsSync(filePath)) return fallback;
     const raw = fs.readFileSync(filePath, "utf8");
     return JSON.parse(raw) as T;
   } catch (err) {
-    console.warn(`[API Hub] Failed to read ${path.basename(filePath)}:`, err);
+    console.warn(`[API Hub] Failed to read ${filename}:`, err);
     return fallback;
   }
 }

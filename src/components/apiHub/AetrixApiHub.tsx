@@ -52,15 +52,19 @@ export default function AetrixApiHub({
     currentUser?.emailVerified && currentUser?.email?.toLowerCase() === ADMIN_EMAIL
   );
 
+  const [overviewUnavailable, setOverviewUnavailable] = useState(false);
+
   const loadOverviewAndCategories = useCallback(async () => {
     try {
       const [ov, cats] = await Promise.all([fetchApiOverview(), fetchApiCategories()]);
       setOverview(ov);
       setCategories(cats);
+      setOverviewUnavailable(false);
     } catch (err: any) {
-      addToast(err?.message || "Failed to load API Hub.", "error");
+      console.warn("[API Hub] Background overview load failed:", err);
+      setOverviewUnavailable(true);
     }
-  }, [addToast]);
+  }, []);
 
   const loadAnalytics = useCallback(async () => {
     setAnalyticsLoading(true);
@@ -68,11 +72,11 @@ export default function AetrixApiHub({
       const res = await fetchApiAnalytics();
       setAnalytics(res);
     } catch (err: any) {
-      addToast(err?.message || "Failed to load analytics.", "error");
+      console.warn("[API Hub] Background analytics load failed:", err);
     } finally {
       setAnalyticsLoading(false);
     }
-  }, [addToast]);
+  }, []);
 
   useEffect(() => {
     void loadOverviewAndCategories();
@@ -204,8 +208,10 @@ export default function AetrixApiHub({
           {tab === "overview" && (
             <ApiOverviewTab
               overview={overview}
+              unavailable={overviewUnavailable}
               isSyncing={isSyncing}
               isAdmin={isAdmin}
+              onRetry={() => void loadOverviewAndCategories()}
               onSync={() => void handleSync()}
               onOpenCatalog={(filters) => {
                 setCatalogFilters(filters);

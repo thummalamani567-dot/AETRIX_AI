@@ -347,7 +347,7 @@ app.post("/api/chat", async (req, res) => {
       return res.end();
     }
     return res.status(500).json({
-      error: err?.message || "An error occurred while contacting the AI service.",
+      error: "Unable to get a response right now. Please try again in a moment.",
     });
   }
 });
@@ -362,7 +362,8 @@ app.post("/api/generate-image", async (req, res) => {
 
     const ai = getGenAI();
     if (!ai) {
-      return res.status(500).json({ error: "GEMINI_API_KEY is not defined. Please check your environment variables." });
+      console.error("[/api/generate-image] GEMINI_API_KEY is missing or invalid.");
+      return res.status(503).json({ error: "Image generation is temporarily unavailable. Please try again shortly." });
     }
 
     // Call real image generation model using gemini-3.1-flash-lite-image by default, wrapped in retry/fallback helper
@@ -394,7 +395,7 @@ app.post("/api/generate-image", async (req, res) => {
     return res.json({ imageUrl });
   } catch (err: any) {
     console.error("Gemini API Error in /api/generate-image:", err);
-    return res.status(500).json({ error: err.message || "An error occurred during image generation." });
+    return res.status(500).json({ error: "Unable to generate the image right now. Please try again shortly." });
   }
 });
 
@@ -407,7 +408,8 @@ app.post("/api/summarize-pdf", async (req, res) => {
 
     const ai = getGenAI();
     if (!ai) {
-      return res.status(500).json({ error: "GEMINI_API_KEY is not defined. Please check your environment variables." });
+      console.error("[/api/summarize-pdf] GEMINI_API_KEY is missing or invalid.");
+      return res.status(503).json({ error: "Document analysis is temporarily unavailable. Please try again shortly." });
     }
 
     const interaction = await ai.interactions.create({
@@ -422,8 +424,14 @@ app.post("/api/summarize-pdf", async (req, res) => {
     return res.json({ summary: interaction?.output_text || "" });
   } catch (err: any) {
     console.error("Gemini API Error in /api/summarize-pdf:", err);
-    return res.status(500).json({ error: err.message || "An error occurred during PDF summarization." });
+    return res.status(500).json({ error: "Unable to summarize this document right now. Please try again shortly." });
   }
+});
+
+// Clean JSON fallback for unmatched API routes
+app.all("/api/*", (req, res) => {
+  console.warn(`[API] Unmatched endpoint: ${req.method} ${req.originalUrl}`);
+  return res.status(404).json({ error: "This service is temporarily unavailable." });
 });
 
 // ----------------------------------------------------

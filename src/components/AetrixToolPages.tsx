@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import PremiumSpaceBackground from "./PremiumSpaceBackground";
 import { AetrixCloudAvatar } from "./AetrixCloudAvatar";
+import { sanitizeUserError } from "../utils/safeFetchJson";
 
 export interface FeatureChatMessage {
   id: string;
@@ -519,7 +520,8 @@ function ChatToolWorkspace({
         throw new Error(data.error || "Failed to regenerate response.");
       }
     } catch (err: any) {
-      const errMsg = err.message || "An error occurred. Unable to contact the AI service.";
+      console.error("[Aetrix Tool] Request failed:", err);
+      const errMsg = sanitizeUserError(err?.message, "Unable to complete this request right now.");
       addToast(errMsg, "info");
       setMessages((prev) => [...prev, { 
         role: "assistant" as const, 
@@ -631,7 +633,8 @@ function ChatToolWorkspace({
         throw new Error(data.error || "Failed to contact AI service.");
       }
     } catch (err: any) {
-      const errMsg = err.message || "An error occurred. Unable to contact the AI service.";
+      console.error("[Aetrix Tool] Request failed:", err);
+      const errMsg = sanitizeUserError(err?.message, "Unable to complete this request right now.");
       addToast(errMsg, "info");
       setMessages((prev) => [...prev, { 
         role: "assistant", 
@@ -1314,7 +1317,8 @@ function TranslateToolWorkspace({
       }
       addToast("Translation complete", "success");
     } catch (err: any) {
-      const errMsg = err.message || "An error occurred during translation.";
+      console.error("[Aetrix Translator] Request failed:", err);
+      const errMsg = sanitizeUserError(err?.message, "Unable to translate right now. Please try again.");
       addToast(errMsg, "info");
       setMessages(prev => [...prev, { 
         role: "assistant", 
@@ -2024,7 +2028,7 @@ Text to summarize: "${sourceText}"`;
           }
         } catch (err: any) {
           console.error("API summarization error:", err);
-          apiError = err.message || "An error occurred during summarization.";
+          apiError = sanitizeUserError(err?.message, "Unable to summarize right now. Please try again.");
         } finally {
           apiCompleted = true;
         }
@@ -5680,7 +5684,8 @@ function PdfToolWorkspace({
         throw new Error(data.error || "Failed to analyze document.");
       }
     } catch (err: any) {
-      const errMsg = err.message || "Failed to analyze document.";
+      console.error("[Aetrix PDF] Analyze failed:", err);
+      const errMsg = sanitizeUserError(err?.message, "Unable to analyze this document right now.");
       addToast(errMsg, "info");
       const errorSummary = {
         summary: `Analysis Error: ${errMsg}`,
@@ -5772,7 +5777,8 @@ function PdfToolWorkspace({
         throw new Error(data.error || "Query failed.");
       }
     } catch (err: any) {
-      const errMsg = err.message || "An error occurred during document query.";
+      console.error("[Aetrix PDF] Query failed:", err);
+      const errMsg = sanitizeUserError(err?.message, "Unable to answer from this document right now.");
       addToast(errMsg, "info");
       const updated = [...messages, userMsg, { role: "assistant" as const, content: `Error: ${errMsg}` }];
       setMessages(updated);
@@ -6587,7 +6593,8 @@ function CodeGenToolWorkspace({
       }
     } catch (err: any) {
       clearInterval(timer);
-      const errMsg = err.message || "An error occurred during code generation.";
+      console.error("[Aetrix Code] Generation failed:", err);
+      const errMsg = sanitizeUserError(err?.message, "Unable to generate code right now.");
       addToast(errMsg, "info");
       setScreen("INPUT");
       return;
@@ -7753,7 +7760,8 @@ function StudyToolWorkspace({
       }
       setStep("answer");
     } catch (err: any) {
-      const errMsg = err.message || "An error occurred during study lookup.";
+      console.error("[Aetrix Study] Lookup failed:", err);
+      const errMsg = sanitizeUserError(err?.message, "Unable to look up this topic right now.");
       addToast(errMsg, "info");
       const errorData = {
         title: text,

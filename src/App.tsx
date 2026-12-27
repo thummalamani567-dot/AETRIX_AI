@@ -30,6 +30,7 @@ import {
   logOutFirebase,
 } from "./firebase";
 import { onAuthStateChanged } from "firebase/auth";
+import { sanitizeUserError } from "./utils/safeFetchJson";
 
 function SplashScreen({ userName, onContinue }: { userName?: string; onContinue: () => void }) {
   const [stage, setStage] = useState<0 | 1 | 2 | 3>(0);
@@ -218,9 +219,23 @@ function AppShell() {
     if (currentPath === "/library") setHasVisitedLibrary(true);
   }, [currentPath]);
 
+  const recentToastRef = React.useRef<Map<string, number>>(new Map());
+
   const addToast = (message: string, type: "success" | "error" | "info" = "info") => {
-    const id = Date.now().toString() + "-" + Math.floor(Math.random() * 1000000);
-    setToasts((prev) => [...prev, { id, type, message }]);
+    const cleanMessage = type === "error" ? sanitizeUserError(message) : message;
+    if (!cleanMessage.trim()) return;
+    const key = `${type}:${cleanMessage.toLowerCase()}`;
+    const now = Date.now();
+    const lastShown = recentToastRef.current.get(key) || 0;
+    if (now - lastShown < 4500) return;
+    recentToastRef.current.set(key, now);
+
+    const id = `${now}-${Math.floor(Math.random() * 1000000)}`;
+    setToasts((prev) => {
+      if (prev.some((t) => t.type === type && t.message === cleanMessage)) return prev;
+      const next = [...prev, { id, type, message: cleanMessage }];
+      return next.length > 2 ? next.slice(next.length - 2) : next;
+    });
   };
 
   const removeToast = (id: string) => {

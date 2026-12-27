@@ -76,11 +76,11 @@ export default function ApiCatalogTab({
       });
       setData(res);
     } catch (err: any) {
-      onNotify(err?.message || "Could not load API catalog.", "error");
+      console.warn("[API Hub] Background catalog load failed:", err);
     } finally {
       setLoading(false);
     }
-  }, [search, categoryId, authType, statusFilter, enabledFilter, httpsOnly, executableOnly, page, onNotify]);
+  }, [search, categoryId, authType, statusFilter, enabledFilter, httpsOnly, executableOnly, page]);
 
   useEffect(() => {
     const t = setTimeout(() => {
