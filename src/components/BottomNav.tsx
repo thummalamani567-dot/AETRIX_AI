@@ -15,7 +15,7 @@ export default function BottomNav({ activeTab, onSelectTab }: BottomNavProps) {
   return (
     <nav
       aria-label="Primary navigation"
-      className="w-full shrink-0 bg-[#10131B]/95 backdrop-blur-md border-t border-[#31353D]/70 px-5 py-2 relative z-30"
+      className="w-full shrink-0 bg-transparent px-5 py-2 relative z-30"
       id="aetrix-bottom-nav"
     >
       <div
